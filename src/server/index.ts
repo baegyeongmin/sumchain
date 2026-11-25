@@ -8,11 +8,12 @@ import {
 import { getRequestListener } from '@hono/node-server';
 import type { UiResponse } from '@devvit/web/shared';
 import { dateKeyOf, dayNumberOf, ruleFor } from '../shared/engine';
-import { createApp } from './app';
+import { createApp, recapText } from './app';
 import { redisStore } from './core/redisStore';
 
+const store = redisStore(redis);
 const app = createApp({
-  store: redisStore(redis),
+  store,
   getUsername: async () => (await reddit.getCurrentUsername()) ?? null,
   getPostDateKey: async () => {
     if (!context.postId) return null;
@@ -38,7 +39,34 @@ const app = createApp({
     await reddit.setUserFlair({ subredditName: context.subredditName, username, text });
   },
   getAvatarUrl: (username) => reddit.getSnoovatarUrl(username),
+  getTodayPostId: async () =>
+    (await redis.get(`sc:dailyPost:${dateKeyOf(Date.now())}`)) ?? null,
 });
+
+const isPostId = (id: string): id is `t3_${string}` => id.startsWith('t3_');
+
+/** Yesterday's champion, posted once as the app on today's post. Never breaks post creation. */
+const postRecap = async (postId: string): Promise<void> => {
+  const lock = `sc:recap:${dateKeyOf(Date.now())}`;
+  try {
+    const text = await recapText(store, dateKeyOf(Date.now()));
+    if (!text || !isPostId(postId) || !(await store.setIfAbsent(lock, postId)))
+      return;
+    try {
+      await reddit.submitComment({ id: postId, text });
+    } catch (err) {
+      await store.del(lock); // let the next trigger retry
+      throw err;
+    }
+  } catch (err) {
+    console.warn('SumChain: daily recap failed', err);
+  }
+};
+const createDailyPostWithRecap = async (): Promise<string> => {
+  const id = await createDailyPost();
+  await postRecap(id);
+  return id;
+};
 
 const createDailyPost = async (): Promise<string> => {
   const dateKey = dateKeyOf(Date.now());
@@ -74,17 +102,17 @@ const createDailyPost = async (): Promise<string> => {
 };
 
 app.post('/internal/menu/create-post', async (c) => {
-  const id = await createDailyPost();
+  const id = await createDailyPostWithRecap();
   return c.json<UiResponse>({
     navigateTo: `https://www.reddit.com/comments/${id.slice(3)}`,
   });
 });
 app.post('/internal/triggers/install', async (c) => {
-  await createDailyPost();
+  await createDailyPostWithRecap();
   return c.json({ status: 'ok' });
 });
 app.post('/internal/scheduler/daily-post', async (c) => {
-  await createDailyPost();
+  await createDailyPostWithRecap();
   return c.json({ status: 'ok' });
 });
 

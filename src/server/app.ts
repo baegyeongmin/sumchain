@@ -1,26 +1,35 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type {
+  BoardMods,
+  ChampionState,
   CommentResponse,
   CommunityGoal,
   ErrorResponse,
+  FlairResponse,
   InitResponse,
   LeaderboardEntry,
   LeaderboardResponse,
   MyResult,
+  Rival,
+  StartResponse,
   Streak,
   SubmitResponse,
+  TwistId,
+  TwistResponse,
 } from '../shared/api';
 import {
   bestChain,
   dateKeyOf,
   flairFor,
   dayNumberOf,
+  END_GRACE_MS,
+  NO_MODS,
   replay,
   ruleFor,
   shareWindows,
 } from '../shared/engine';
-import { goalProgress } from '../shared/community';
+import { bonusFor, goalProgress } from '../shared/community';
 import type { Store } from './core/store';
 
 export type AppDeps = {
@@ -33,12 +42,20 @@ export type AppDeps = {
   getSubredditName?: () => Promise<string | null>;
   setUserFlair?: (username: string, text: string) => Promise<void>;
   getAvatarUrl?: (username: string) => Promise<string | undefined>;
+  getTodayPostId?: () => Promise<string | null>;
 };
 
 type SavedResult = Pick<
   MyResult,
   'score' | 'bestChain' | 'maxCombo' | 'windows'
 > & { best?: MyResult['best'] };
+type TwistPick = { twist: TwistId; pickedBy: string };
+
+const DAY_MS = 86_400_000;
+/** A started run must be submitted within its duration + END_GRACE_MS + this network slack. */
+export const START_SLACK_MS = 60_000;
+/** Runs for yesterday's board still count for the streak this long past UTC midnight. */
+export const MIDNIGHT_GRACE_MS = 5_000;
 const emptyStreak = (): Streak => ({ current: 0, best: 0, lastDate: null });
 const resultKey = (date: string, user: string): string =>
   `sc:result:${date}:${user}`;
@@ -46,6 +63,14 @@ const streakKey = (user: string): string => `sc:streak:${user}`;
 const lbKey = (date: string): string => `sc:lb:${date}`;
 const goalKey = (date: string): string => `sc:goal:${date}`;
 const avatarKey = (user: string): string => `sc:avatar:${user}`;
+const startKey = (date: string, user: string): string =>
+  `sc:start:${date}:${user}`;
+const flairOptInKey = (user: string): string => `sc:flairOptIn:${user}`;
+const modsKey = (date: string): string => `sc:mods:${date}`;
+const twistKey = (date: string): string => `sc:twist:${date}`;
+const midnight = (date: string): number => Date.parse(`${date}T00:00:00Z`);
+const shiftDay = (date: string, days: number): string =>
+  dateKeyOf(midnight(date) + days * DAY_MS);
 export const isDateKey = (value: unknown): value is string =>
   typeof value === 'string' &&
   /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -53,6 +78,49 @@ export const isDateKey = (value: unknown): value is string =>
   dateKeyOf(Date.parse(`${value}T00:00:00Z`)) === value;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
+const isTwist = (value: unknown): value is TwistId =>
+  value === 'gold' || value === 'combo';
+const isUsername = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(value);
+const TWIST_NAMES: Record<TwistId, string> = {
+  gold: '✨ Extra Gold',
+  combo: '⚡ Extended Combo',
+};
+
+/** Streak/flair count for today's board, or yesterday's within durationMs + 5 s past midnight. */
+export const streakEligibleAt = (date: string, now: number): boolean => {
+  const today = dateKeyOf(now);
+  return (
+    date === today ||
+    (date === shiftDay(today, -1) &&
+      now < midnight(today) + ruleFor(date).durationMs + MIDNIGHT_GRACE_MS)
+  );
+};
+
+/** Daily recap for today's new post, or null when yesterday had no players. */
+export const recapText = async (
+  store: Store,
+  today: string
+): Promise<string | null> => {
+  const yesterday = shiftDay(today, -1);
+  const [first] = await store.zRange(lbKey(yesterday), 0, 0);
+  if (!first) return null;
+  const [raw, pickRaw] = await Promise.all([
+    store.get(resultKey(yesterday, first.member)),
+    store.get(twistKey(today)),
+  ]);
+  const saved: SavedResult | null = raw ? JSON.parse(raw) : null;
+  const pick: TwistPick | null = pickRaw ? JSON.parse(pickRaw) : null;
+  const chain = saved ? ` (best chain ${saved.bestChain})` : '';
+  const lines = [
+    `🏆 Yesterday's #${dayNumberOf(yesterday)} champion: u/${first.member} with ${first.score.toLocaleString('en-US')} pts${chain}. Can anyone top them today?`,
+  ];
+  if (pick)
+    lines.push(
+      `👑 Today's twist ${TWIST_NAMES[pick.twist]} was picked by u/${pick.pickedBy}.`
+    );
+  return lines.join('\n\n');
+};
 
 export const createApp = (deps: AppDeps): Hono => {
   const app = new Hono();
@@ -61,11 +129,28 @@ export const createApp = (deps: AppDeps): Hono => {
     status: 'error',
     message,
   });
-  const postDate = async (today: string): Promise<string> => {
+  /** The puzzle date this post is bound to (null in local preview without ?date). */
+  const boundDate = async (): Promise<string | null> => {
     const date = await deps.getPostDateKey();
     if (date !== null && !isDateKey(date))
       throw new Error('Invalid post puzzle date');
-    return date ?? today;
+    return date;
+  };
+  const postDate = async (today: string): Promise<string> =>
+    (await boundDate()) ?? today;
+  /** Why `date` can't be played ranked on this post right now, or null if it can. */
+  const rankError = async (
+    date: string,
+    now: number
+  ): Promise<string | null> => {
+    const today = dateKeyOf(now);
+    if (date > today) return 'That puzzle hasn’t started yet.';
+    const bound = await boundDate();
+    if (bound !== null)
+      return date === bound ? null : 'This run is for a different post’s puzzle.';
+    return streakEligibleAt(date, now)
+      ? null
+      : 'That puzzle has closed. Open its own post to play it ranked.';
   };
   const streakFor = async (
     user: string | null,
@@ -73,8 +158,7 @@ export const createApp = (deps: AppDeps): Hono => {
   ): Promise<Streak> => {
     const raw = user ? await store.get(streakKey(user)) : undefined;
     const saved: Streak = raw ? JSON.parse(raw) : emptyStreak();
-    const yesterday = dateKeyOf(Date.parse(`${today}T00:00:00Z`) - 86_400_000);
-    return saved.lastDate && saved.lastDate < yesterday
+    return saved.lastDate && saved.lastDate < shiftDay(today, -1)
       ? { ...saved, current: 0 }
       : saved;
   };
@@ -101,12 +185,110 @@ export const createApp = (deps: AppDeps): Hono => {
     return { ...goalProgress(Number(raw ?? 0)), subredditName: sub ?? '' };
   };
   // Best effort: a Reddit API hiccup must never cost a player their ranked run.
-  const quietly = async (what: string, fn: () => Promise<void>) => {
+  const quietly = async <T>(
+    what: string,
+    fn: () => Promise<T>
+  ): Promise<T | undefined> => {
     try {
-      await fn();
+      return await fn();
     } catch (err) {
       console.warn(`SumChain: ${what} failed`, err);
+      return undefined;
     }
+  };
+  /** Looks the Snoovatar up on Reddit and caches it ('' = has none). */
+  const refreshAvatar = (user: string): Promise<string | undefined> =>
+    quietly('avatar lookup', async () => {
+      if (!deps.getAvatarUrl) return undefined;
+      const url = (await deps.getAvatarUrl(user)) ?? '';
+      await store.set(avatarKey(user), url);
+      return url;
+    });
+  const avatarOf = async (user: string): Promise<string | undefined> =>
+    ((await store.get(avatarKey(user))) ?? (await refreshAvatar(user))) ||
+    undefined;
+  const applyFlair = async (user: string, streak: Streak): Promise<boolean> => {
+    const flair = flairFor(streak.current);
+    const { setUserFlair } = deps;
+    if (!flair || !setUserFlair) return false;
+    const done = await quietly('user flair', async () => {
+      await setUserFlair(user, `${flair.emoji} ${flair.title} · ${streak.current}d`);
+      return true;
+    });
+    return done ?? false;
+  };
+  const flairOptIn = async (user: string | null): Promise<boolean> =>
+    user !== null && (await store.get(flairOptInKey(user))) === '1';
+  /** Frozen per date the first time it is served as today; archive dates without a snapshot: NO_MODS. */
+  const modsFor = async (date: string, today: string): Promise<BoardMods> => {
+    const frozen = await store.get(modsKey(date));
+    if (frozen) {
+      const mods: BoardMods = JSON.parse(frozen);
+      return mods;
+    }
+    if (date !== today) return NO_MODS;
+    const [goalRaw, pickRaw] = await Promise.all([
+      store.get(goalKey(shiftDay(date, -1))),
+      store.get(twistKey(date)),
+    ]);
+    const pick: TwistPick | null = pickRaw ? JSON.parse(pickRaw) : null;
+    const mods: BoardMods = {
+      bonus: bonusFor(Number(goalRaw ?? 0)),
+      twist: pick?.twist ?? null,
+      twistBy: pick?.pickedBy ?? null,
+    };
+    await store.setIfAbsent(modsKey(date), JSON.stringify(mods));
+    const winner: BoardMods = JSON.parse(
+      (await store.get(modsKey(date))) ?? JSON.stringify(mods)
+    );
+    return winner;
+  };
+  const championFor = async (
+    date: string,
+    today: string,
+    user: string | null
+  ): Promise<ChampionState> => {
+    const [rows, pickRaw] = await Promise.all([
+      user && date === today ? store.zRange(lbKey(today), 0, 0) : [],
+      store.get(twistKey(shiftDay(today, 1))),
+    ]);
+    const pick: TwistPick | null = pickRaw ? JSON.parse(pickRaw) : null;
+    return {
+      canPick: user !== null && rows[0]?.member === user,
+      picked: pick?.twist ?? null,
+    };
+  };
+  const rivalFor = async (
+    date: string,
+    user: string | null,
+    challenger: string | undefined,
+    top: LeaderboardEntry[]
+  ): Promise<Rival | null> => {
+    const load = async (
+      username: string,
+      source: Rival['source']
+    ): Promise<Rival | null> => {
+      const [raw, avatarUrl] = await Promise.all([
+        store.get(resultKey(date, username)),
+        store.get(avatarKey(username)),
+      ]);
+      if (!raw) return null;
+      const saved: SavedResult = JSON.parse(raw);
+      return {
+        username,
+        score: saved.score,
+        windows: saved.windows,
+        ...(avatarUrl ? { avatarUrl } : {}),
+        source,
+      };
+    };
+    const challenge =
+      isUsername(challenger) && challenger !== user
+        ? await load(challenger, 'challenge')
+        : null;
+    if (challenge) return challenge;
+    const leader = top.find((entry) => entry.username !== user);
+    return leader ? load(leader.username, 'top') : null;
   };
   const resultFor = async (
     date: string,
@@ -142,33 +324,76 @@ export const createApp = (deps: AppDeps): Hono => {
     return c.json(error('Something went wrong. Please try again.'), 500);
   });
   app.get('/api/init', async (c) => {
-    const todayKey = dateKeyOf(deps.now());
+    const now = deps.now();
+    const todayKey = dateKeyOf(now);
     const [user, dateKey] = await Promise.all([
       deps.getUsername(),
       postDate(todayKey),
     ]);
-    const [played, streak, players, top, communityGoal] = await Promise.all([
-      resultFor(dateKey, user),
-      streakFor(user, todayKey),
-      store.zCard(lbKey(dateKey)),
-      topFor(dateKey),
-      goalFor(dateKey),
-    ]);
-    return c.json<InitResponse>({
-      type: 'init',
-      username: user ?? 'anonymous',
-      loggedIn: user !== null,
-      dateKey,
-      todayKey,
-      dayNumber: dayNumberOf(dateKey),
-      ruleId: ruleFor(dateKey).id,
-      ranked: user !== null && dateKey === todayKey && played === null,
+    const [
       played,
       streak,
       players,
       top,
       communityGoal,
+      started,
+      mods,
+      champion,
+      optIn,
+      myAvatarUrl,
+      todayPostId,
+    ] = await Promise.all([
+      resultFor(dateKey, user),
+      streakFor(user, todayKey),
+      store.zCard(lbKey(dateKey)),
+      topFor(dateKey),
+      goalFor(dateKey),
+      user ? store.get(startKey(dateKey, user)) : undefined,
+      modsFor(dateKey, todayKey),
+      championFor(dateKey, todayKey, user),
+      flairOptIn(user),
+      user ? avatarOf(user) : undefined,
+      quietly('today post lookup', async () =>
+        deps.getTodayPostId ? await deps.getTodayPostId() : null
+      ),
+    ]);
+    const forfeited = user !== null && started !== undefined && played === null;
+    const rival = await rivalFor(dateKey, user, c.req.query('challenger'), top);
+    return c.json<InitResponse>({
+      type: 'init',
+      username: user ?? 'anonymous',
+      loggedIn: user !== null,
+      ...(myAvatarUrl ? { myAvatarUrl } : {}),
+      dateKey,
+      todayKey,
+      dayNumber: dayNumberOf(dateKey),
+      ruleId: ruleFor(dateKey).id,
+      ranked: user !== null && played === null && !forfeited && dateKey <= todayKey,
+      forfeited,
+      streakEligible: streakEligibleAt(dateKey, now),
+      played,
+      streak,
+      players,
+      top,
+      communityGoal,
+      ...(todayPostId ? { todayPostId } : {}),
+      todayDayNumber: dayNumberOf(todayKey),
+      mods,
+      rival,
+      champion,
+      flairOptIn: optIn,
     });
+  });
+  app.post('/api/start', async (c) => {
+    const user = await deps.getUsername();
+    if (!user) return c.json(error('Log in to play a ranked run'), 401);
+    const body: unknown = await c.req.json();
+    if (!isObject(body) || !isDateKey(body.dateKey))
+      return c.json(error('Invalid puzzle date'), 400);
+    const now = deps.now();
+    const ok = (await rankError(body.dateKey, now)) === null;
+    if (ok) await store.setIfAbsent(startKey(body.dateKey, user), String(now));
+    return c.json<StartResponse>({ type: 'start', ok });
   });
   app.post('/api/submit', async (c) => {
     const user = await deps.getUsername();
@@ -176,17 +401,27 @@ export const createApp = (deps: AppDeps): Hono => {
     const body: unknown = await c.req.json();
     if (!isObject(body) || !isDateKey(body.dateKey))
       return c.json(error('Invalid puzzle date'), 400);
-    const today = dateKeyOf(deps.now());
+    const now = deps.now();
+    const today = dateKeyOf(now);
     const date = body.dateKey;
-    if (date !== today || date !== (await postDate(today)))
-      return c.json(error('Only today’s post accepts ranked runs'), 400);
+    const problem = await rankError(date, now);
+    if (problem) return c.json(error(problem), 400);
+    const eligible = streakEligibleAt(date, now);
     const key = resultKey(date, user);
     let raw = await store.get(key);
     let alreadyPlayed = raw !== undefined;
     let claimed = false;
     if (raw === undefined) {
-      const checked = replay(date, body.moves);
-      if (!checked.ok) return c.json(error(checked.error), 400);
+      // No start record → no deadline (older clients); a stored result is still returned on retry.
+      const started = await store.get(startKey(date, user));
+      if (
+        started !== undefined &&
+        now > Number(started) + ruleFor(date).durationMs + END_GRACE_MS + START_SLACK_MS
+      )
+        return c.json(error('This run already ended, so it can no longer be ranked'), 400);
+      const checked = replay(date, body.moves, await modsFor(date, today));
+      if (!checked.ok)
+        return c.json(error(`Run rejected: ${checked.error}.`), 400);
       const s = checked.state;
       const saved: SavedResult = {
         score: s.score,
@@ -204,39 +439,28 @@ export const createApp = (deps: AppDeps): Hono => {
         const tiles = s.clears.reduce((sum, clear) => sum + clear.len, 0);
         await store.incrBy(goalKey(date), tiles);
         claimed = true;
-        const { getAvatarUrl } = deps;
-        if (getAvatarUrl)
-          await quietly('avatar lookup', async () => {
-            const url = await getAvatarUrl(user);
-            if (url) await store.set(avatarKey(user), url);
-          });
+        await refreshAvatar(user);
       }
     }
     if (!raw) throw new Error('Accepted result missing');
     const saved: SavedResult = JSON.parse(raw);
     // Idempotent writes also repair a retry after a partially completed request.
     await store.zAdd(lbKey(date), { member: user, score: saved.score });
-    let streak = await streakFor(user, today);
-    if (streak.lastDate !== date) {
-      const yesterday = dateKeyOf(Date.parse(`${date}T00:00:00Z`) - 86_400_000);
-      const current = streak.lastDate === yesterday ? streak.current + 1 : 1;
-      streak = {
-        current,
-        best: Math.max(streak.best, current),
-        lastDate: date,
-      };
+    let streak = await streakFor(user, eligible ? date : today);
+    // Archive runs never touch the streak; a grace run never rewinds a newer lastDate.
+    if (eligible && (!streak.lastDate || streak.lastDate < date)) {
+      const current =
+        streak.lastDate === shiftDay(date, -1) ? streak.current + 1 : 1;
+      streak = { current, best: Math.max(streak.best, current), lastDate: date };
       await store.set(streakKey(user), JSON.stringify(streak));
     }
-    const flair = flairFor(streak.current);
-    const { setUserFlair } = deps;
-    if (claimed && flair && setUserFlair)
-      await quietly('user flair', () =>
-        setUserFlair(user, `${flair.emoji} ${flair.title} · ${streak.current}d`)
-      );
-    const [result, top, communityGoal] = await Promise.all([
+    if (claimed && eligible && (await flairOptIn(user)))
+      await applyFlair(user, streak);
+    const [result, top, communityGoal, champion] = await Promise.all([
       resultFor(date, user),
       topFor(date),
       goalFor(date),
+      championFor(date, today, user),
     ]);
     if (!result) throw new Error('Accepted result missing');
     return c.json<SubmitResponse>({
@@ -246,6 +470,7 @@ export const createApp = (deps: AppDeps): Hono => {
       top,
       alreadyPlayed,
       communityGoal,
+      champion,
     });
   });
   app.get('/api/leaderboard', async (c) => {
@@ -273,6 +498,37 @@ export const createApp = (deps: AppDeps): Hono => {
       communityGoal,
     });
   });
+  app.post('/api/flair', async (c) => {
+    const user = await deps.getUsername();
+    if (!user) return c.json(error('Log in to wear your streak as flair'), 401);
+    const body: unknown = await c.req.json();
+    if (!isObject(body) || typeof body.optIn !== 'boolean')
+      return c.json(error('Expected { optIn: boolean }'), 400);
+    const { optIn } = body;
+    await store.set(flairOptInKey(user), optIn ? '1' : '0');
+    const today = dateKeyOf(deps.now());
+    const streak = await streakFor(user, today);
+    const applied =
+      optIn && streak.lastDate === today && (await applyFlair(user, streak));
+    return c.json<FlairResponse>({ type: 'flair', optIn, applied });
+  });
+  app.post('/api/twist', async (c) => {
+    const user = await deps.getUsername();
+    if (!user) return c.json(error('Log in to pick tomorrow’s twist'), 401);
+    const body: unknown = await c.req.json();
+    if (!isObject(body) || !isTwist(body.twist))
+      return c.json(error('Pick either the gold or the combo twist'), 400);
+    const today = dateKeyOf(deps.now());
+    const date = await postDate(today);
+    if (!(await championFor(date, today, user)).canPick)
+      return c.json(error('Only today’s #1 can pick tomorrow’s twist'), 403);
+    const pick: TwistPick = { twist: body.twist, pickedBy: user };
+    await store.set(twistKey(shiftDay(today, 1)), JSON.stringify(pick));
+    return c.json<TwistResponse>({
+      type: 'twist',
+      champion: { canPick: true, picked: pick.twist },
+    });
+  });
   app.post('/api/comment', async (c) => {
     const user = await deps.getUsername();
     if (!user) return c.json(error('Log in to post a result'), 401);
@@ -294,18 +550,19 @@ export const createApp = (deps: AppDeps): Hono => {
         ok: false,
         message: 'Comment posting is unavailable in local preview.',
       });
-    const key = `sc:comment:${dateKeyOf(deps.now())}:${user}`;
+    const key = `sc:comment:${await postDate(dateKeyOf(deps.now()))}:${user}`;
     if (!(await store.setIfAbsent(key, 'posted')))
       return c.json<CommentResponse>(
         {
           type: 'comment',
           ok: false,
-          message: 'You already posted a result today.',
+          message: 'You already posted a result on this puzzle.',
         },
         429
       );
     try {
-      const result = await deps.postComment(body.text);
+      // Attribution survives playtest, where Devvit may post as the app account.
+      const result = await deps.postComment(`${body.text}\n\n— u/${user}`);
       return c.json<CommentResponse>({ type: 'comment', ok: true, ...result });
     } catch (err) {
       await store.del(key);

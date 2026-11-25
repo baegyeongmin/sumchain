@@ -1,5 +1,6 @@
 // SumChain — deterministic game engine shared by client (play) and server (replay/anti-cheat).
 // Pure functions, no DOM / Node APIs. See GAME_DESIGN.md §2-3.
+import type { BoardMods } from './api';
 
 export const COLS = 6;
 export const ROWS = 6;
@@ -27,9 +28,10 @@ export type Rule = {
   goldEvery: number; // ~1 in N tiles is gold
   maxValue: number;
   multiplier: number;
+  comboWindowMs: number; // v2.0: boosted boards widen it (BoardMods)
 };
 
-const base = { target: 10, durationMs: 60_000, diagonals: true, goldEvery: 18, maxValue: 9, multiplier: 1 };
+const base = { target: 10, durationMs: 60_000, diagonals: true, goldEvery: 18, maxValue: 9, multiplier: 1, comboWindowMs: COMBO_WINDOW_MS };
 
 export const RULES: readonly Rule[] = [
   { ...base, id: 'classic', name: 'Classic Ten', emoji: '🔟', description: 'Chains that add up to 10.' },
@@ -141,7 +143,23 @@ export const createGame = (seed: string, rule: Rule): GameState => {
 };
 
 export const dailySeed = (dateKey: string): string => `sumchain:${dateKey}`;
-export const createDailyGame = (dateKey: string): GameState => createGame(dailySeed(dateKey), ruleFor(dateKey));
+// ---------- v2.0 board mods (PM-locked contract; see BoardMods in api.ts) ----------
+export const NO_MODS: BoardMods = { bonus: 'none', twist: null, twistBy: null };
+export const BOOSTED_COMBO_MS = 3000;
+const GOLD_BOOST: Record<BoardMods['bonus'], number> = { none: 0, gold: 0.15, super: 0.25 };
+const TWIST_GOLD_BOOST = 0.15;
+/** Deterministic: same (rule, mods) → same Rule on client and server. */
+export const applyMods = (rule: Rule, mods: BoardMods): Rule => {
+  const boost = GOLD_BOOST[mods.bonus] + (mods.twist === 'gold' ? TWIST_GOLD_BOOST : 0);
+  const wide = mods.bonus === 'super' || mods.twist === 'combo';
+  return {
+    ...rule,
+    goldEvery: boost > 0 ? Math.max(2, Math.round(rule.goldEvery / (1 + boost))) : rule.goldEvery,
+    comboWindowMs: wide ? Math.max(rule.comboWindowMs, BOOSTED_COMBO_MS) : rule.comboWindowMs,
+  };
+};
+export const createDailyGame = (dateKey: string, mods: BoardMods = NO_MODS): GameState =>
+  createGame(dailySeed(dateKey), applyMods(ruleFor(dateKey), mods));
 
 // ---------- rules ----------
 export const isAdjacent = (a: number, b: number, diagonals: boolean): boolean => {
@@ -174,7 +192,7 @@ export const chainPoints = (len: number, golds: number, combo: number, rule: Rul
 
 /** Points the chain WOULD score if released at time t (for UI preview). */
 export const previewPoints = (s: GameState, path: readonly number[], t: number): number => {
-  const combo = t - s.lastClearT <= COMBO_WINDOW_MS ? Math.min(s.combo + 1, COMBO_CAP) : 0;
+  const combo = t - s.lastClearT <= s.rule.comboWindowMs ? Math.min(s.combo + 1, COMBO_CAP) : 0;
   const golds = path.filter((i) => s.cells[i]?.gold).length;
   return chainPoints(path.length, golds, combo, s.rule);
 };
@@ -235,7 +253,7 @@ const ensurePlayable = (s: GameState): void => {
  */
 export const applyMove = (s: GameState, path: readonly number[], t: number): ClearEvent | null => {
   if (!isValidChain(s, path)) return null;
-  const combo = t - s.lastClearT <= COMBO_WINDOW_MS ? Math.min(s.combo + 1, COMBO_CAP) : 0;
+  const combo = t - s.lastClearT <= s.rule.comboWindowMs ? Math.min(s.combo + 1, COMBO_CAP) : 0;
   const golds = path.filter((i) => s.cells[i]!.gold).length;
   const points = chainPoints(path.length, golds, combo, s.rule);
   const tiles = path.map((i) => ({ v: s.cells[i]!.v, gold: s.cells[i]!.gold }));
@@ -275,10 +293,10 @@ export type ReplayResult =
   | { ok: true; state: GameState }
   | { ok: false; error: string };
 
-export const replay = (dateKey: string, moves: unknown): ReplayResult => {
+export const replay = (dateKey: string, moves: unknown, mods: BoardMods = NO_MODS): ReplayResult => {
   if (!Array.isArray(moves)) return { ok: false, error: 'moves must be an array' };
   if (moves.length > MAX_MOVES) return { ok: false, error: 'too many moves' };
-  const s = createDailyGame(dateKey);
+  const s = createDailyGame(dateKey, mods);
   let prevT = -Infinity;
   for (const m of moves as unknown[]) {
     if (typeof m !== 'object' || m === null) return { ok: false, error: 'bad move' };
@@ -304,8 +322,9 @@ export const bestChain = (clears: readonly ClearEvent[]): BestChain | null => {
 /** "Combo 6 (×2.2)", or null when no combo happened (never show a scary "x0"). */
 export const comboLabel = (maxCombo: number): string | null =>
   maxCombo > 0 ? `Combo ${maxCombo} (×${(1 + 0.2 * maxCombo).toFixed(1)})` : null;
+// v2.0 calibration: strong players still get a varied strip. src/client/pace.ts mirrors it (tests/pace.test.ts).
 const windowEmoji = (pts: number): string =>
-  pts <= 0 ? '⬛' : pts < 100 ? '🟦' : pts < 250 ? '🟩' : pts < 500 ? '🟨' : pts < 900 ? '🟧' : '🟥';
+  pts <= 0 ? '⬛' : pts < 250 ? '🟦' : pts < 600 ? '🟩' : pts < 1200 ? '🟨' : pts < 2200 ? '🟧' : '🟥';
 
 export const shareWindows = (s: Pick<GameState, 'clears' | 'rule'>): number[] => {
   const n = Math.ceil(s.rule.durationMs / 10_000);
@@ -320,7 +339,9 @@ export const shareText = (
   rank?: { rank: number; total: number },
 ): string => {
   const pct = rank ? Math.max(1, Math.ceil((rank.rank / rank.total) * 100)) : null;
-  const rankPart = rank ? ` · #${rank.rank} · Top ${pct}%` : '';
+  // Last of several isn't "Top 100%": just "#N".
+  const pctPart = rank && !(rank.rank === rank.total && rank.total > 1) ? ` · Top ${pct}%` : '';
+  const rankPart = rank ? ` · #${rank.rank}${pctPart}` : '';
   return [
     `SumChain #${dayNumber} ${s.rule.emoji} ${s.rule.name}`,
     `🔥 ${s.score.toLocaleString('en-US')} pts${rankPart}`,

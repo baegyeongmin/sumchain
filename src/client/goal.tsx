@@ -1,10 +1,12 @@
-import type { CommunityGoal } from '../shared/api';
+import type { BoardMods, CommunityGoal, TwistId } from '../shared/api';
+import { bonusInfo, nextBonus } from '../shared/community';
 import { fmt } from './hooks';
 
 // Subreddit Daily Community Goal bar (splash + results). Light: no engine import.
 export const GoalBar = ({ goal, compact = false }: { goal: CommunityGoal; compact?: boolean }) => {
   const pct = Math.min(100, (goal.cleared / Math.max(1, goal.target)) * 100);
   const where = goal.subredditName ? `r/${goal.subredditName}` : 'Community';
+  const next = nextBonus(goal.cleared);
   return (
     <div
       className={`goal-bar${compact ? ' compact' : ''}`}
@@ -23,6 +25,40 @@ export const GoalBar = ({ goal, compact = false }: { goal: CommunityGoal; compac
       <div className="goal-track">
         <i style={{ width: `${Math.max(pct, goal.cleared > 0 ? 3 : 0)}%` }} />
       </div>
+      <div className="goal-stakes">
+        {next ? (
+          <>
+            Reach <b>{fmt(next.at)}</b> tiles → unlock tomorrow's {next.emoji} {next.name}!
+          </>
+        ) : (
+          "✨ Tomorrow's bonus unlocked!"
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const TWISTS: Record<TwistId, { label: string; short: string }> = {
+  gold: { label: '✨ Extra Gold', short: '✨ Gold' },
+  combo: { label: '⚡ Extended Combo (3.0s)', short: '⚡ 3.0s combo' },
+};
+
+/** Today's board modifiers: community bonus badge + champion's twist credit. Nothing when inactive. */
+export const ModBadges = ({ mods, compact = false }: { mods: BoardMods; compact?: boolean }) => {
+  const bonus = bonusInfo(mods.bonus);
+  if (!bonus && !mods.twist) return null;
+  return (
+    <div className="mods">
+      {bonus && (
+        <span className="mod-pill bonus" title={bonus.detail}>
+          {bonus.emoji} {bonus.name}
+        </span>
+      )}
+      {mods.twist && (
+        <span className="mod-pill twist" title={`${mods.twistBy ? `Twist picked by u/${mods.twistBy}: ` : ''}${TWISTS[mods.twist].label}`}>
+          👑 {mods.twistBy ? (compact ? `u/${mods.twistBy}` : `Twist picked by u/${mods.twistBy}`) : TWISTS[mods.twist].label}
+        </span>
+      )}
     </div>
   );
 };

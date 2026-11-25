@@ -4,7 +4,10 @@
   "post": {
     "dir": "dist/client",
     "entrypoints": {
-      "default": { "inline": true, "entry": "splash.html" },
+      "default": {
+        "entry": "splash.html",
+        "styles": { "backgroundColor": "#0b1416ff", "backgroundColorDark": "#0b1416ff" }
+      },
       "game": { "entry": "game.html" }
     }
   },

@@ -12,3 +12,15 @@ export const goalProgress = (cleared: number): GoalProgress => {
   const k = Math.floor(c / STEP); // c ≥ 50k → k ≥ 1
   return { cleared: c, target: (k + 1) * STEP, tier: GOAL_TIERS.length - 1 + k };
 };
+
+// v2.0 real stakes: today's total unlocks a bonus on TOMORROW's board (PM-locked contract).
+export type BonusId = 'none' | 'gold' | 'super';
+export const BONUSES = [
+  { id: 'super', at: 5000, emoji: '🔥', name: 'Supercharged Board', detail: '+25% gold tiles · 3.0s combo window' },
+  { id: 'gold', at: 500, emoji: '✨', name: 'Community Gold Boost', detail: '+15% gold tiles' },
+] as const;
+
+export const bonusFor = (cleared: number): BonusId => BONUSES.find((b) => cleared >= b.at)?.id ?? 'none';
+export const bonusInfo = (id: BonusId) => BONUSES.find((b) => b.id === id) ?? null;
+/** Next bonus still to unlock today, for "Reach 500 tiles → unlock tomorrow's ✨ Gold Boost!". */
+export const nextBonus = (cleared: number) => [...BONUSES].reverse().find((b) => cleared < b.at) ?? null;

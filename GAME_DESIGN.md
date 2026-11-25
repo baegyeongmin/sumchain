@@ -65,7 +65,15 @@ SumChain #12 ⭐ Gold Rush
 ⛓️ Best chain 7 · ⚡ Combo 6 (×2.2)      ← combo part omitted when max combo is 0 (v1.1)
 🟨🟧🟥🟥🟧🟨
 ```
-  window emoji by points in that window: ⬛ 0 · 🟦 <100 · 🟩 <250 · 🟨 <500 · 🟧 <900 · 🟥 ≥900.
+  window emoji by points in that window (v2.0): ⬛ 0 · 🟦 <250 · 🟩 <600 · 🟨 <1200 · 🟧 <2200 · 🟥 ≥2200. `Top N%` is dropped for last place of several.
+
+### 5.1 v2.0 rules
+- **Ranking per post date:** any post whose date ≤ today accepts one ranked run per user (`sc:result:{date}:{user}`, atomic NX) on its own leaderboard / goal / comment limit. Streak + flair: only today's board, or yesterday's within `durationMs + 5 s` past UTC midnight.
+- **Start lock:** `sc:start:{date}:{user}` on first touch; start without result → forfeited (Practice only).
+- **Board mods:** `sc:mods:{date}` is frozen the first time the date is served as today: `bonus` from yesterday's goal (≥500 ✨ gold: gold tiles +15%; ≥5,000 🔥 super: +25% and 3.0 s combo window) and the champion's `twist` from `sc:twist:{date}` (✨ +15% gold or ⚡ 3.0 s combo). Archive dates without a snapshot play unmodded.
+- **Champion's Pick:** today's #1 (on today's post) writes `sc:twist:{tomorrow}` and may change it while #1.
+- **Rival:** `?challenger=` with a stored result, else the first top-10 entry that isn't the viewer; their 10 s windows drive the ghost pace bar.
+- **Recap:** the scheduler's new post gets one app comment naming yesterday's #1 (`sc:recap:{today}` lock).
 
 ## 6. Feel spec (juice)
 - Tile select: scale 1.08 + glow, synth tick whose pitch rises with running sum.

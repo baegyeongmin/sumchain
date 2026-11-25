@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import type { InitResponse, MyResult } from '../shared/api';
 import { goalProgress } from '../shared/community';
 import {
+  NO_MODS,
   RULES,
   bestChain,
   createDailyGame,
@@ -17,14 +18,14 @@ import {
   type Move,
   type RuleId,
 } from '../shared/engine';
-import { fetchInit, submitRun } from './api';
+import { HttpError, fetchInit, startRun, submitRun, submitRunKeepalive } from './api';
 import { Logo } from './logo';
 import { lsGet, lsSet } from './platform';
 import { Play } from './play';
 import { Results, type Outcome } from './results';
 
 type Boot = { init: InitResponse; offline: boolean };
-type Run = { game: GameState; practice: boolean; id: number };
+type Run = { game: GameState; practice: boolean; id: number; notice: string | null };
 
 const offlineInit = (): InitResponse => {
   const today = dateKeyOf(Date.now());
@@ -37,11 +38,18 @@ const offlineInit = (): InitResponse => {
     dayNumber: dayNumberOf(today),
     ruleId: ruleFor(today).id,
     ranked: false,
+    forfeited: false,
+    streakEligible: false,
     played: null,
     streak: { current: 0, best: 0, lastDate: null },
     players: 0,
     top: [],
     communityGoal: { ...goalProgress(0), subredditName: '' },
+    todayDayNumber: dayNumberOf(today),
+    mods: NO_MODS,
+    rival: null,
+    champion: { canPick: false, picked: null },
+    flairOptIn: false,
   };
 };
 
@@ -59,9 +67,9 @@ const unrankedReason = ({ init, offline }: Boot): string =>
     ? 'Offline: score not ranked'
     : !init.loggedIn
       ? 'Log in to Reddit to get ranked'
-      : init.dateKey !== init.todayKey
-        ? "Archive puzzle: only today's board is ranked"
-        : 'Not ranked';
+      : 'Not ranked';
+
+const FORFEIT_NOTE = "You left today's ranked run early, so it can't be replayed. Practice is open!";
 
 const App = () => {
   const [boot, setBoot] = useState<Boot | null>(null);
@@ -75,10 +83,10 @@ const App = () => {
   });
 
   // Practice: fresh random board under any of the 7 rules (default: today's). Never submitted.
-  const startPractice = (ruleId: RuleId) => {
+  const startPractice = (ruleId: RuleId, notice: string | null = null) => {
     setPractice(null);
     const seed = `practice:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    setRun({ game: createGame(seed, ruleById(ruleId)), practice: true, id: Date.now() });
+    setRun({ game: createGame(seed, ruleById(ruleId)), practice: true, id: Date.now(), notice });
   };
 
   useEffect(() => {
@@ -93,9 +101,11 @@ const App = () => {
           ...fromResult(played),
           status: 'ranked',
           note: '',
+          retry: false,
           celebrate: false,
         });
-      else setRun({ game: createDailyGame(b.init.dateKey), practice: false, id: 0 });
+      else if (b.init.forfeited) startPractice(b.init.ruleId, FORFEIT_NOTE);
+      else setRun({ game: createDailyGame(b.init.dateKey, b.init.mods), practice: false, id: 0, notice: null });
     };
     fetchInit().then(
       (init) => start({ init, offline: false }),
@@ -110,7 +120,19 @@ const App = () => {
       (r) => {
         setPending(null);
         setBoot((x) =>
-          x && { ...x, init: { ...x.init, ranked: false, played: r.result, streak: r.streak, top: r.top, players: r.result.total, communityGoal: r.communityGoal } },
+          x && {
+            ...x,
+            init: {
+              ...x.init,
+              ranked: false,
+              played: r.result,
+              streak: r.streak,
+              top: r.top,
+              players: r.result.total,
+              communityGoal: r.communityGoal,
+              champion: r.champion,
+            },
+          },
         );
         setDaily(
           (d) =>
@@ -122,7 +144,12 @@ const App = () => {
             },
         );
       },
-      () => setDaily((d) => d && { ...d, status: 'failed' }),
+      // Server said no → show its reason; only network errors / timeouts are worth a retry.
+      (e: unknown) => {
+        const http = e instanceof HttpError;
+        const note = http ? e.message : "Couldn't reach the server.";
+        setDaily((d) => d && { ...d, status: 'failed', note, retry: !http });
+      },
     );
   };
 
@@ -133,7 +160,8 @@ const App = () => {
     const tag = run.practice
       ? 'Practice'
       : `#${init.dayNumber} · ${init.ranked && !boot.offline ? 'ranked' : 'unranked'}`;
-    const onEnd = (g: GameState) => {
+    const ranked = !run.practice && init.ranked && !boot.offline;
+    const onEnd = (g: GameState, abandoned = false) => {
       setRun(null);
       const base = {
         rule: g.rule,
@@ -146,20 +174,33 @@ const App = () => {
         rank: null,
       };
       if (run.practice) {
-        setPractice({ ...base, practice: true, status: 'unranked', note: 'Practice: never submitted', celebrate: false });
+        setPractice({ ...base, practice: true, status: 'unranked', note: 'Practice: never submitted', retry: false, celebrate: false });
         return;
       }
       const best = Number(lsGet('sc:best') ?? 0);
       if (g.score > best) lsSet('sc:best', String(g.score));
-      const ranked = init.ranked && !boot.offline;
       setDaily({
         ...base,
         practice: false,
         status: ranked ? 'submitting' : 'unranked',
         note: unrankedReason(boot),
+        retry: false,
         celebrate: g.score > best,
       });
-      if (ranked) submit(boot, g.moves);
+      if (!ranked) return;
+      if (!abandoned) {
+        submit(boot, g.moves);
+        return;
+      }
+      // Page is hiding: keepalive survives an unload; if the page comes back, fetch the stored result.
+      const req = { dateKey: init.dateKey, moves: g.moves };
+      submitRunKeepalive(req);
+      const back = () => {
+        if (document.visibilityState !== 'visible') return;
+        document.removeEventListener('visibilitychange', back);
+        submit(boot, req.moves);
+      };
+      document.addEventListener('visibilitychange', back);
     };
     const onPickRule = run.practice
       ? (id: RuleId) => {
@@ -168,7 +209,22 @@ const App = () => {
           startPractice(id);
         }
       : null;
-    return <Play key={run.id} initial={run.game} tag={tag} offline={boot.offline} onEnd={onEnd} onPickRule={onPickRule} />;
+    return (
+      <Play
+        key={run.id}
+        initial={run.game}
+        tag={tag}
+        offline={boot.offline}
+        onEnd={onEnd}
+        onPickRule={onPickRule}
+        ranked={ranked}
+        rival={run.practice ? null : init.rival}
+        mods={run.practice ? null : init.mods}
+        notice={run.notice}
+        onStart={ranked ? () => void startRun({ dateKey: init.dateKey }).catch(() => undefined) : null}
+        onAbandon={ranked ? (g) => onEnd(g, true) : null}
+      />
+    );
   }
 
   const shown = practice ?? daily;

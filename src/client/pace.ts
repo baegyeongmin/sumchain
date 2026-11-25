@@ -12,6 +12,15 @@ const TIERS: readonly PaceTier[] = [
 ];
 
 export const paceLevel = (pts: number): number =>
-  pts <= 0 ? 0 : pts < 100 ? 1 : pts < 250 ? 2 : pts < 500 ? 3 : pts < 900 ? 4 : 5;
+  pts <= 0 ? 0 : pts < 250 ? 1 : pts < 600 ? 2 : pts < 1200 ? 3 : pts < 2200 ? 4 : 5;
 
 export const paceTier = (pts: number): PaceTier => TIERS[paceLevel(pts)]!;
+
+/** Rival's cumulative score `ms` into their run: linear interpolation inside each 10 s window. */
+export const rivalAt = (windows: readonly number[], ms: number): number => {
+  const k = Math.max(0, ms) / 10_000;
+  const i = Math.floor(k);
+  let sum = 0;
+  for (let j = 0; j < Math.min(i, windows.length); j++) sum += windows[j] ?? 0;
+  return Math.round(sum + (windows[i] ?? 0) * (k - i));
+};

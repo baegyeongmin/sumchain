@@ -11,7 +11,8 @@
   --ok: #46d160;
   --bad: #ff4d4d;
   --gold: #ffc93c;
-  --board: min(92vw, calc(100dvh - 176px), 560px);
+  /* >=24px side gutters on phones so edge drags don't fight swipe-back */
+  --board: min(88vw, 100vw - 48px, calc(100dvh - 176px), 560px);
   color-scheme: dark;
 }
 
@@ -25,6 +26,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -191,7 +193,8 @@ b {
   font-size: 20px;
   color: #0b1416;
   background: linear-gradient(160deg, hsl(195 80% 66%), hsl(195 75% 48%));
-  opacity: 0.16;
+  opacity: 0.3;
+  box-shadow: 0 0 18px #24a0ed55;
   animation: float-up 14s linear infinite;
 }
 @keyframes float-up {
@@ -274,6 +277,7 @@ b {
 
 /* ---------- play: HUD ---------- */
 .play {
+  touch-action: none;
   justify-content: center;
   gap: 8px;
   padding: 8px 0;
@@ -1048,12 +1052,11 @@ b {
   margin-top: 2px;
 }
 .act-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
   gap: 8px;
 }
-.act-row > :only-child {
-  grid-column: 1 / -1;
+.act-row > * {
+  flex: 1 1 auto;
 }
 .res-actions .btn,
 .res-actions .btn-primary {
@@ -1256,7 +1259,7 @@ b {
     font-size: 12.5px;
   }
 }
-@container acts (max-width: 296px) {
+@container acts (max-width: 380px) {
   .lbl-long {
     display: none;
   }
@@ -1434,5 +1437,361 @@ b {
   }
   .goal-bar.compact .goal-track {
     height: 5px;
+  }
+}
+
+/* ---------- v2.0 ---------- */
+/* splash: live mini board (top 3 rows of today's real board) with a looping chain trace */
+.mini {
+  --mt: clamp(15px, min(6.4vw, 5.4dvh), 30px);
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(6, var(--mt));
+  grid-auto-rows: var(--mt);
+  gap: 3px;
+  padding: 5px;
+  border-radius: 12px;
+  background: #ffffff0d;
+  border: 1px solid #ffffff1a;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px #0006;
+  z-index: 1;
+}
+.mini i {
+  display: grid;
+  place-items: center;
+  border-radius: 26%;
+  font-style: normal;
+  font-weight: 900;
+  font-size: calc(var(--mt) * 0.52);
+  color: #0b1416;
+  background: linear-gradient(160deg, hsl(var(--h) 85% 68%), hsl(var(--h) 72% 48%));
+  box-shadow: inset 0 -2px 0 #0003;
+  opacity: 0.8;
+}
+.mini i.gold {
+  background: linear-gradient(160deg, #fff1a8, #ffc93c 45%, #e89500);
+}
+.mini i.empty {
+  background: #ffffff10;
+  box-shadow: none;
+}
+.mini i.lit {
+  animation: mini-lit 3.2s ease-in-out infinite;
+}
+@keyframes mini-lit {
+  0%,
+  100% {
+    opacity: 0.8;
+  }
+  12%,
+  70% {
+    opacity: 1;
+    filter: brightness(1.2);
+    box-shadow: 0 0 10px 1px #ffffffaa;
+  }
+}
+.mini svg {
+  position: absolute;
+  inset: 5px;
+  width: calc(100% - 10px);
+  height: calc(100% - 10px);
+  overflow: visible;
+  pointer-events: none;
+}
+.mini polyline {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 6px var(--accent-2));
+  opacity: 0.9;
+  animation: trace 3.2s ease-in-out infinite;
+}
+@keyframes trace {
+  0% {
+    stroke-dasharray: 0 1;
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.9;
+  }
+  55%,
+  80% {
+    stroke-dasharray: 1 0;
+    opacity: 0.9;
+  }
+  100% {
+    stroke-dasharray: 1 0;
+    opacity: 0;
+  }
+}
+.splash-rival {
+  margin: 0;
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  z-index: 1;
+}
+.splash-rival b {
+  color: var(--text);
+}
+.splash-rival .lb-avatar {
+  display: inline-grid;
+  vertical-align: -5px;
+}
+.btn-today {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+  border-color: #ff7a3d99;
+  z-index: 1;
+}
+/* board modifiers: community bonus badge + champion's twist credit */
+.mods {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  z-index: 1;
+}
+.mod-pill {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid #ffc93c66;
+  background: #ffc93c1a;
+  color: var(--gold);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.mod-pill.twist {
+  border-color: #c8b8ff66;
+  background: #2f235780;
+  color: #d9ccff;
+}
+.mod-icons {
+  margin-left: 6px;
+  letter-spacing: 0.1em;
+}
+.goal-stakes {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.25;
+}
+.goal-stakes b {
+  color: var(--gold);
+}
+.goal-bar.compact .goal-stakes {
+  font-size: 10.5px;
+}
+/* Crowded short splash: the mini board + badges say what the description would. */
+@media (max-height: 520px) {
+  .splash {
+    gap: 6px;
+  }
+  .splash:has(.btn-today, .mods, .splash-rival) .splash-desc {
+    display: none;
+  }
+}
+@media (max-height: 400px) {
+  .splash-desc,
+  .goal-stakes {
+    display: none;
+  }
+}
+
+/* play: ghost pace bar (lives in the caption slot: zero layout shift) + forfeit notice */
+.caption {
+  max-width: var(--board);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ghost-bar {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.ghost-bar.ahead b {
+  color: var(--ok);
+}
+.ghost-bar.behind b {
+  color: #ffb020;
+}
+.notice {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 8%;
+  z-index: 7;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #0b1416e6;
+  border: 1px solid #ffc93c66;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 8px 24px #0009;
+}
+
+/* results: flair switch next to practice, archive bridge, champion's pick, login */
+.sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sub-row .btn-sub {
+  flex: 1 1 auto;
+}
+.switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.switch input {
+  appearance: none;
+  position: relative;
+  margin: 0;
+  width: 30px;
+  height: 18px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: #ffffff1f;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.switch input::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: translate 0.15s;
+}
+.switch input:checked {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+.switch input:checked::after {
+  translate: 12px 0;
+}
+.switch input:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.archive {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.archive .btn-today {
+  width: 100%;
+  min-height: 34px;
+}
+.btn-login {
+  min-height: 30px;
+  font-size: 13px;
+}
+.champ {
+  container: champ / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 2px 6px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid #ffc93c55;
+  background: #ffc93c12;
+}
+.champ > span {
+  flex: 1 0 100%;
+  text-align: center;
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 900;
+}
+.champ button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.champ button.on {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #2b1d00;
+}
+@container champ (max-width: 340px) {
+  .champ .lbl-long {
+    display: none;
+  }
+  .champ .lbl-short {
+    display: inline;
+  }
+}
+/* Short portrait results (320x480): one stat chip; drop the pace strip when champ/archive need the room. */
+@media (max-height: 560px) and (max-aspect-ratio: 5/4) {
+  .results:has(.champ, .archive) .pace {
+    display: none;
+  }
+  .archive .btn-today {
+    min-height: 30px;
+  }
+}
+.meter-row .mods {
+  flex-wrap: nowrap;
+}
+@media (max-height: 700px) and (max-aspect-ratio: 5/4) {
+  .res-stats > :nth-child(n + 2) {
+    display: none;
+  }
+}
+.splash .btn-login {
+  z-index: 1;
+  min-height: 30px;
+  padding: 0 14px;
+}
+/* Shortest + most crowded splash (logged out on an archive post): smaller preview, no stakes line. */
+@media (max-height: 520px) {
+  .splash:has(.btn-login):has(.btn-today) .mini {
+    --mt: clamp(15px, 4dvh, 22px);
+  }
+  .splash:has(.btn-login):has(.btn-today) .goal-stakes {
+    display: none;
   }
 }

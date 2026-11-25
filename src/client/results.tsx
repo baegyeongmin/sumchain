@@ -1,12 +1,12 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { CommunityGoal, InitResponse, LeaderboardEntry } from '../shared/api';
+import type { ChampionState, CommunityGoal, InitResponse, LeaderboardEntry, TwistId } from '../shared/api';
 import { Avatar } from './avatar';
-import { GoalBar } from './goal';
+import { GoalBar, TWISTS } from './goal';
 import { comboLabel, flairFor, msUntilNextPuzzle, shareText, type BestChain, type ClearEvent, type Rule } from '../shared/engine';
-import { fetchLeaderboard, postComment } from './api';
+import { fetchLeaderboard, pickTwist, postComment, setFlair } from './api';
 import { fmt, fmtDur, reducedMotion, useCountUp, useNow } from './hooks';
 import { paceLevel, paceTier } from './pace';
-import { copyText, showToast } from './platform';
+import { copyText, loginPrompt, openPost, share as shareSheet, showToast } from './platform';
 
 export type Outcome = {
   practice: boolean;
@@ -19,7 +19,8 @@ export type Outcome = {
   best: BestChain | null;
   rank: { rank: number; total: number; percentile: number } | null;
   status: 'ranked' | 'submitting' | 'failed' | 'unranked';
-  note: string; // why it isn't ranked
+  note: string; // why it isn't ranked, or the server's reason when status is 'failed'
+  retry: boolean; // failed on the network (not a server refusal): offer Retry
   celebrate: boolean;
 };
 
@@ -43,6 +44,13 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
   const [copied, setCopied] = useState(false);
   const [fresh, setFresh] = useState<{ top: LeaderboardEntry[]; players: number; goal: CommunityGoal } | null>(null);
   const board = fresh ?? { top: init.top, players: init.players, goal: init.communityGoal };
+  const [flairPick, setFlairPick] = useState<boolean | null>(null);
+  const flairOn = flairPick ?? init.flairOptIn;
+  const [champPick, setChampPick] = useState<ChampionState | null>(null);
+  const champ = champPick ?? init.champion;
+  const [picking, setPicking] = useState(false);
+  const archive = init.dateKey !== init.todayKey;
+  const ranked = !o.practice && o.status === 'ranked' && !offline;
 
   // Keep the leaderboard fresh while the results screen is open.
   useEffect(() => {
@@ -82,6 +90,34 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
       showToast(e instanceof Error ? e.message : 'Could not post');
     }
   };
+  const challenge = () =>
+    void shareSheet(
+      { c: init.username, s: o.score, d: init.dateKey },
+      `⚔️ I scored ${fmt(o.score)} on SumChain #${o.dayNumber}. Think you can beat me?`,
+    );
+  const toggleFlair = async () => {
+    const want = !flairOn;
+    setFlairPick(want); // optimistic
+    try {
+      const r = await setFlair({ optIn: want });
+      setFlairPick(r.optIn);
+      if (r.applied) showToast('Streak flair is on!');
+    } catch (e) {
+      setFlairPick(!want);
+      showToast(e instanceof Error ? e.message : "Couldn't update flair");
+    }
+  };
+  const pick = async (twist: TwistId) => {
+    setPicking(true);
+    try {
+      setChampPick((await pickTwist({ twist })).champion);
+      showToast(`Tomorrow's twist: ${TWISTS[twist].label}`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Couldn't save your pick");
+    } finally {
+      setPicking(false);
+    }
+  };
 
   return (
     <div className="screen results">
@@ -108,7 +144,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           ) : o.status === 'ranked' && o.rank ? (
             <span className="rank-pill">
               <b>#{o.rank.rank}</b> of {fmt(o.rank.total)}
-              {o.rank.total > 1 && (
+              {o.rank.total > 1 && o.rank.rank < o.rank.total && (
                 <>
                   <i>·</i>
                   <b className="top">Top {o.rank.percentile}%</b>
@@ -119,11 +155,17 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
             <span className="rank-pill muted pulse">Ranking your run…</span>
           ) : o.status === 'failed' ? (
             <span className="rank-pill muted">
-              <span className="warn">Couldn't reach the server.</span>
-              <button className="btn-link" onClick={onRetry}>
-                Retry
-              </button>
+              <span className="warn">{o.note}</span>
+              {o.retry && (
+                <button className="btn-link" onClick={onRetry}>
+                  Retry
+                </button>
+              )}
             </span>
+          ) : !init.loggedIn && !offline ? (
+            <button className="btn btn-login" onClick={loginPrompt}>
+              Log in to Reddit to get ranked
+            </button>
           ) : (
             <span className="rank-pill muted">{o.note}</span>
           )}
@@ -168,10 +210,22 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           ) : (
             <>
               <div className="act-row">
-                <button className="btn-primary" onClick={() => void copy()}>
-                  {copied ? '✓ Copied!' : '📋 Copy result'}
+                <button className="btn-primary" aria-label="Copy result" onClick={() => void copy()}>
+                  {copied ? (
+                    '✓ Copied!'
+                  ) : (
+                    <>
+                      📋 <span className="lbl-long">Copy result</span>
+                      <span className="lbl-short">Copy</span>
+                    </>
+                  )}
                 </button>
-                {o.status === 'ranked' && !offline && (
+                {ranked && init.loggedIn && (
+                  <button className="btn" onClick={challenge}>
+                    ⚔️ Challenge
+                  </button>
+                )}
+                {ranked && (
                   <button className="btn" aria-label="Post as comment" disabled={posted !== 'idle'} onClick={() => void comment()}>
                     {posted === 'done' ? (
                       '✓ Posted!'
@@ -179,34 +233,81 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
                       'Posting…'
                     ) : (
                       <>
-                        💬 <span className="lbl-long">Post as comment</span>
-                        <span className="lbl-short">Comment</span>
+                        💬 <span className="lbl-long">Comment</span>
+                        <span className="lbl-short">Post</span>
                       </>
                     )}
                   </button>
                 )}
               </div>
-              <button className="btn btn-sub" onClick={onPractice}>
-                🎯 Practice · all 7 rules
-              </button>
+              <div className="sub-row">
+                <button className="btn btn-sub" onClick={onPractice}>
+                  🎯 Practice<span className="lbl-long"> · all 7 rules</span>
+                </button>
+                {ranked && init.loggedIn && (
+                  <label className="switch">
+                    Wear streak as flair
+                    <input type="checkbox" role="switch" checked={flairOn} onChange={() => void toggleFlair()} />
+                  </label>
+                )}
+              </div>
             </>
           )}
         </div>
-        <div className="next">
-          Next puzzle in <b>{fmtDur(msUntilNextPuzzle(now))}</b>
-        </div>
+        {archive && !o.practice ? (
+          <div className="archive">
+            {ranked && !init.streakEligible && (
+              <span className="muted">Ranked on #{o.dayNumber}'s board · streaks count on today's post</span>
+            )}
+            {init.todayPostId && (
+              <button className="btn btn-today" onClick={() => init.todayPostId && openPost(init.todayPostId)}>
+                🔥 Today's #{init.todayDayNumber} is live → Play
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="next">
+            Next puzzle in <b>{fmtDur(msUntilNextPuzzle(now))}</b>
+          </div>
+        )}
       </section>
 
       <section className="res-board">
         <h2>
-          Today's top 10 <span>{fmt(board.players)} played</span>
+          {archive ? `#${init.dayNumber} top 10` : "Today's top 10"} <span>{fmt(board.players)} played</span>
         </h2>
-        <Leaderboard top={board.top} me={init.username} myRank={o.practice ? null : o.rank} myScore={o.score} />
+        {champ.canPick && !offline && (
+          <div className="champ" role="radiogroup" aria-label="Pick tomorrow's twist">
+            <span>👑 Pick tomorrow's twist</span>
+            {TWIST_IDS.map((t) => (
+              <button
+                key={t}
+                role="radio"
+                aria-checked={champ.picked === t}
+                className={champ.picked === t ? 'on' : ''}
+                disabled={picking}
+                onClick={() => champ.picked !== t && void pick(t)}
+              >
+                <span className="lbl-long">{TWISTS[t].label}</span>
+                <span className="lbl-short">{TWISTS[t].short}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <Leaderboard
+          top={board.top}
+          me={init.username}
+          myAvatar={init.myAvatarUrl}
+          myRank={o.practice ? null : o.rank}
+          myScore={o.score}
+        />
         <GoalBar goal={board.goal} compact />
       </section>
     </div>
   );
 };
+
+const TWIST_IDS: readonly TwistId[] = ['gold', 'combo'];
 
 const tileBg = (v: number) => {
   const h = 195 - (v - 1) * 24; // same scale as the board
@@ -251,11 +352,13 @@ const ChainPill = ({ best }: { best: BestChain }) => (
 const Leaderboard = ({
   top,
   me,
+  myAvatar,
   myRank,
   myScore,
 }: {
   top: LeaderboardEntry[];
   me: string;
+  myAvatar: string | undefined;
   myRank: Outcome['rank'];
   myScore: number;
 }) => {
@@ -274,7 +377,7 @@ const Leaderboard = ({
       {!inTop && myRank && (
         <li className="me">
           <span className="lb-rank">{myRank.rank}</span>
-          <Avatar username={me} url={undefined} />
+          <Avatar username={me} url={myAvatar} />
           <span className="lb-name">u/{me}</span>
           <span className="lb-score">{fmt(myScore)}</span>
         </li>

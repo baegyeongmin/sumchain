@@ -84,13 +84,14 @@ describe('GET /api/init', () => {
     expect(body.top).toEqual([]);
   });
 
-  it('post bound to an old puzzle is never ranked', async () => {
+  it('v2.0: post bound to an old puzzle ranks on its own date (no streak)', async () => {
     postDate = keyOf(-3);
     nowMs = at(0);
     const { body } = await get<InitResponse>('/api/init');
     expect(body.dateKey).toBe(keyOf(-3));
     expect(body.todayKey).toBe(keyOf(0));
-    expect(body.ranked).toBe(false);
+    expect(body.ranked).toBe(true);
+    expect(body.streakEligible).toBe(false);
   });
 
   it('already-played user sees their stored result and is no longer ranked', async () => {
@@ -189,7 +190,7 @@ describe('POST /api/submit', () => {
     const r = await submit(keyOf(0), movesFor(keyOf(0), 2));
     expect(r.status).toBeGreaterThanOrEqual(400);
     const r2 = await submit(keyOf(-1), movesFor(keyOf(-1), 2));
-    expect(r2.status).toBeGreaterThanOrEqual(400); // yesterday's puzzle is practice-only
+    expect(r2.status).toBe(200); // v2.0: archive posts rank on their own date
   });
 });
 

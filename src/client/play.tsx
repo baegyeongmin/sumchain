@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import type { BoardMods, Rival } from '../shared/api';
+import { bonusInfo } from '../shared/community';
 import {
   COLS,
-  COMBO_WINDOW_MS,
   MAX_MOVES,
   RULES,
   minMoveGap,
@@ -15,7 +16,9 @@ import {
   type GameState,
   type RuleId,
 } from '../shared/engine';
+import { ModBadges, TWISTS } from './goal';
 import { fmt, reducedMotion, useCountUp } from './hooks';
+import { rivalAt } from './pace';
 import { showToast } from './platform';
 import * as sfx from './sfx';
 
@@ -31,6 +34,12 @@ type Props = {
   offline: boolean;
   onEnd: (final: GameState) => void;
   onPickRule: ((id: RuleId) => void) | null; // practice only: restart under another rule
+  ranked: boolean; // ranked daily run: idle hint stops after the first clear
+  rival: Rival | null; // ghost pace bar
+  mods: BoardMods | null; // daily board modifiers (badges)
+  notice: string | null; // shown over the board until the first touch
+  onStart: (() => void) | null; // first touch (ranked start lock)
+  onAbandon: ((partial: GameState) => void) | null; // page hidden mid-run with ≥1 move
 };
 
 const HIT_RADIUS = 0.36; // × tile size: forgiving, but fast diagonals no longer graze corner neighbours
@@ -54,7 +63,7 @@ const vars = (o: Record<`--${string}`, string | number>, base: CSSProperties = {
 
 let fxSeq = 0;
 
-export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
+export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, mods, notice, onStart, onAbandon }: Props) => {
   const [game, setGame] = useState(initial);
   const [phase, setPhase] = useState<Phase>('ready');
   const [t0, setT0] = useState<number | null>(null);
@@ -76,6 +85,29 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
   const rectRef = useRef<DOMRect | null>(null);
   const lastPt = useRef<{ x: number; y: number } | null>(null);
   const pointerId = useRef<number | null>(null);
+  const cbs = useRef({ onStart, onAbandon });
+  useEffect(() => {
+    cbs.current = { onStart, onAbandon };
+  });
+
+  // Honest backgrounding: leaving mid-run ends it and hands the moves so far to the server, once.
+  useEffect(() => {
+    if (phase !== 'running') return;
+    const bail = (e: Event) => {
+      if (e.type !== 'pagehide' && document.visibilityState !== 'hidden') return;
+      const abandon = cbs.current.onAbandon;
+      if (!abandon || phaseRef.current !== 'running' || gameRef.current.moves.length === 0) return;
+      phaseRef.current = 'over';
+      setPhase('over');
+      abandon(gameRef.current);
+    };
+    document.addEventListener('visibilitychange', bail);
+    window.addEventListener('pagehide', bail);
+    return () => {
+      document.removeEventListener('visibilitychange', bail);
+      window.removeEventListener('pagehide', bail);
+    };
+  }, [phase]);
 
   const rule = game.rule;
   const target = rule.target;
@@ -219,6 +251,7 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
       setT0(now);
       phaseRef.current = 'running';
       setPhase('running');
+      cbs.current.onStart?.();
     }
     poke();
     track(e);
@@ -230,6 +263,13 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
     if (e.pointerId !== pointerId.current) return;
     pointerId.current = null;
     release();
+  };
+  // The OS took the gesture (scroll, swipe-back, call): drop the path, never commit it.
+  const onCancel = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerId !== pointerId.current) return;
+    pointerId.current = null;
+    lastPt.current = null;
+    setP([]);
   };
 
   const finish = () => {
@@ -250,7 +290,10 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
   const sum = pathSum(game, path);
   const bubbleState = sum === target ? (path.length >= 2 ? 'ok' : '') : sum > target ? 'over' : '';
   const tail = path[path.length - 1];
-  const showHint = hint !== null && path.length === 0 && (phase === 'ready' || (phase === 'running' && idle));
+  // Ranked fairness: after the first clear the idle hint is practice-only.
+  const showHint =
+    hint !== null && path.length === 0 && (phase === 'ready' || (phase === 'running' && idle && !(ranked && game.clears.length > 0)));
+  const win = rule.comboWindowMs;
   const hintSet = new Set(showHint ? hint : []);
   const pathSet = new Set(path);
   const hot = last !== undefined && last.combo >= 3;
@@ -259,7 +302,7 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
 
   return (
     <div className={`screen play ${phase}`}>
-      {hot && <div key={game.clears.length} className="edge-glow" style={{ animationDuration: `${COMBO_WINDOW_MS}ms` }} />}
+      {hot && <div key={game.clears.length} className="edge-glow" style={{ animationDuration: `${win}ms` }} />}
       <header className="hud">
         <div className="hud-left">
           <div className="rule-chip" title={rule.description}>
@@ -268,6 +311,7 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
           <div className="tag">
             {tag}
             {offline && <span className="chip-offline">offline</span>}
+            {mods && <ModIcons mods={mods} />}
           </div>
         </div>
         <Timer t0={t0} durationMs={rule.durationMs} onEnd={finish} />
@@ -307,15 +351,17 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
             ))}
           </div>
         ) : last ? (
-          <div key={game.clears.length} className={`combo ${hot ? 'hot' : ''}`} style={{ animationDuration: `${COMBO_WINDOW_MS}ms` }}>
+          <div key={game.clears.length} className={`combo ${hot ? 'hot' : ''}`} style={{ animationDuration: `${win}ms` }}>
             <span className="combo-label">
               {hot && <span className="flames">🔥</span>}
               {last.combo ? `COMBO ${last.combo}` : 'NICE!'} <em>next ×{(1 + 0.2 * Math.min(last.combo + 1, 10)).toFixed(1)}</em>
             </span>
             <span className="combo-bar">
-              <i style={{ animationDuration: `${COMBO_WINDOW_MS}ms` }} />
+              <i style={{ animationDuration: `${win}ms` }} />
             </span>
           </div>
+        ) : phase === 'ready' && mods && (mods.bonus !== 'none' || mods.twist) ? (
+          <ModBadges mods={mods} compact />
         ) : (
           <div className="goal">
             Target <b>{target}</b> · chains of 2+ tiles
@@ -330,7 +376,7 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
-          onPointerCancel={onUp}
+          onPointerCancel={onCancel}
           onContextMenu={(e) => e.preventDefault()}
         >
           <div className="tiles">
@@ -399,6 +445,8 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
             </div>
           )}
 
+          {phase === 'ready' && notice && <div className="notice">{notice}</div>}
+
           {phase === 'over' && (
             <div className="times-up">
               <b>Time!</b>
@@ -409,7 +457,9 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule }: Props) => {
       </div>
 
       <div className="caption">
-        {showHint ? (
+        {rival && t0 !== null ? (
+          <GhostBar rival={rival} t0={t0} score={game.score} />
+        ) : showHint ? (
           <>
             Drag tiles that add up to <b>{target}</b>
           </>
@@ -475,6 +525,33 @@ const Timer = ({ t0, durationMs, onEnd }: { t0: number | null; durationMs: numbe
       </svg>
       <b key={secs <= 10 ? secs : 0}>{secs}</b>
     </div>
+  );
+};
+
+// 👻 live race against the rival's interpolated score at the same elapsed time.
+const GhostBar = ({ rival, t0, score }: { rival: Rival; t0: number; score: number }) => {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const tickId = setInterval(() => setElapsed(performance.now() - t0), 250);
+    return () => clearInterval(tickId);
+  }, [t0]);
+  const diff = score - rivalAt(rival.windows, elapsed);
+  return (
+    <span className={`ghost-bar ${diff >= 0 ? 'ahead' : 'behind'}`}>
+      👻 vs u/{rival.username} · <b>{diff >= 0 ? `+${fmt(diff)} ahead` : `−${fmt(-diff)} behind`}</b>
+    </span>
+  );
+};
+
+const ModIcons = ({ mods }: { mods: BoardMods }) => {
+  const bonus = bonusInfo(mods.bonus);
+  const title = [bonus?.name, mods.twist && `Twist: ${TWISTS[mods.twist].label}`].filter(Boolean).join(' · ');
+  if (!title) return null;
+  return (
+    <span className="mod-icons" title={title}>
+      {bonus?.emoji}
+      {mods.twist && '👑'}
+    </span>
   );
 };
 

@@ -83,6 +83,8 @@ describe('Reddit-native hooks', () => {
   it('sets real user flair from the streak ladder on the first accepted run only', async () => {
     const calls: [string, string][] = [];
     const h = harness({ setUserFlair: async (u, text) => void calls.push([u, text]) });
+    // v2.0: flair is opt-in
+    await h.app.request('/api/flair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ optIn: true }) });
     await h.submit(movesFor(3));
     await h.submit(movesFor(4)); // duplicate → no second flair call
     expect(calls).toEqual([['alice', '✨ Spark · 1d']]);

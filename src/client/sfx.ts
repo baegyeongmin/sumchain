@@ -20,11 +20,20 @@ export const unlockAudio = (): void => {
       out.gain.value = 0.7;
       out.connect(ctx.destination);
     }
-    if (ctx.state === 'suspended') void ctx.resume();
+    resume();
   } catch {
     ctx = null;
   }
 };
+
+// iOS can leave the context 'suspended' or 'interrupted' (calls, app switch): retry whenever we can.
+const resume = (): void => {
+  if (ctx && ctx.state !== 'running') ctx.resume().catch(() => undefined);
+};
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && resume());
+  document.addEventListener('pointerdown', resume, true);
+}
 
 const tone = (freq: number, at: number, dur: number, type: OscillatorType, vol: number, freqTo = 0): void => {
   if (muted || !ctx || !out) return;

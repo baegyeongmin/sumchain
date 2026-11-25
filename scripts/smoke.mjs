@@ -40,6 +40,17 @@ try {
   else if (!/^\d{4}-\d{2}-\d{2}$/.test(body.dateKey)) fail(`/api/init bad dateKey ${body.dateKey}`);
   else ok(`/api/init 200 (user=${body.username}, #${body.dayNumber} ${body.ruleId})`);
 
+  if (typeof body.mods?.bonus !== 'string' || typeof body.champion?.canPick !== 'boolean' || body.todayPostId !== 't3_localtoday')
+    fail('/api/init missing v2.0 mods/champion/todayPostId');
+  else ok(`/api/init v2.0 fields (bonus=${body.mods.bonus}, ranked=${body.ranked})`);
+
+  const start = await fetch(`${base}/api/start?user=smoke_${Date.now()}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dateKey: body.dateKey }),
+  });
+  const startBody = await start.json();
+  if (start.status !== 200 || startBody.type !== 'start' || startBody.ok !== true) fail(`/api/start → ${start.status}`);
+  else ok('/api/start 200');
+
   const lb = await fetch(`${base}/api/leaderboard?date=${body.dateKey}`);
   const lbBody = await lb.json();
   if (lb.status !== 200 || lbBody.type !== 'leaderboard' || !Array.isArray(lbBody.top)) fail('/api/leaderboard bad response');

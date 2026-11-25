@@ -32,6 +32,14 @@ Everyone gets the **same deterministic board** every UTC day, plays **one ranked
 | 🍀 Lucky Seven | target 7 |
 | 🐟 Small Fry | tiles 1–5 only |
 
+## What's new in v2.0
+
+- **Every post stays alive:** archive posts rank on their own date (leaderboard, goal, comment); a `🔥 Today's #M is live → Play` bridge jumps to today's post. Streak and flair only count today's board (plus a 65 s grace past UTC midnight).
+- **No free mulligans:** the first touch claims `POST /api/start`; a reload without submitting forfeits the ranked run. Backgrounded runs submit honestly with `keepalive`.
+- **Real stakes:** 500+ community tiles today → tomorrow's board gets ✨ +15% gold; 5,000+ → 🔥 +25% gold and a 3.0 s combo window. Today's #1 picks tomorrow's 👑 twist. Mods are frozen per date so client and server replay identically.
+- **Rivals:** ⚡ Challenge links (`showShareSheet`) and a live 👻 ghost pace bar vs the challenger or today's #1; the daily post opens with a 🏆 recap of yesterday's champion.
+- **Consent first:** streak flair is opt-in; posted comments end with `— u/<you>`.
+
 ## Why it fits the judging criteria
 
 | Pillar | What SumChain does |
@@ -123,6 +131,8 @@ Then, in your test subreddit, open the mod menu → **SumChain: create today's p
 | `tests/engine.extra.test.ts` | no dead boards over 7 rules × 30 days, value ranges, no-diagonal rule, Blitz time limit, gold doubling, combo window/cap, 60-move replay parity |
 | `src/server/app.test.ts` | concurrent double-submit / comment races, invalid calendar dates |
 | `tests/api.test.ts` | init / submit / forged runs / double submit / streaks / leaderboard ordering / comment validation + rate limit |
+| `tests/v20.test.ts` | archive ranking, midnight grace, start lock / forfeit, avatar cache, flair opt-in, comment attribution, frozen board mods + replay parity, champion's pick, rival, recap, share text |
+| `tests/pace.test.ts` | share-card strip and on-screen pace heatmap use the same v2.0 thresholds |
 
 ## Tech
 
