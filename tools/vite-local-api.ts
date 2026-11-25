@@ -1,0 +1,58 @@
+import { getRequestListener } from '@hono/node-server';
+import type { Plugin } from 'vite';
+import { createApp, isDateKey } from '../src/server/app';
+import { memoryStore } from '../src/server/core/store';
+
+// One in-memory store per Vite process; request identity is captured per request.
+export const localApi = (): Plugin => {
+  const store = memoryStore();
+  return {
+    name: 'karma-chain-local-api',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = new URL(req.url ?? '/', 'http://localhost');
+        if (!url.pathname.startsWith('/api/')) {
+          next();
+          return;
+        }
+        const cookies = new Map(
+          (req.headers.cookie ?? '').split(';').map((part) => {
+            const [key, ...value] = part.trim().split('=');
+            return [key, value.join('=')];
+          })
+        );
+        let page: URL | null = null;
+        try {
+          page = req.headers.referer ? new URL(req.headers.referer) : null;
+        } catch {
+          /* No page overrides. */
+        }
+        let cookieUser: string | undefined;
+        try {
+          cookieUser = decodeURIComponent(cookies.get('kc_local_user') ?? '');
+        } catch {
+          /* Ignore malformed cookies. */
+        }
+        const rawUser =
+          url.searchParams.get('user') ??
+          page?.searchParams.get('user') ??
+          cookieUser;
+        const username = rawUser ? rawUser.slice(0, 40) : 'local_tester';
+        // Date comes only from the URL: a sticky cookie silently turned later runs into archive (unranked) mode.
+        const rawDate = url.searchParams.get('date') ?? page?.searchParams.get('date');
+        const date = isDateKey(rawDate) ? rawDate : null;
+        res.setHeader('Set-Cookie', [
+          `kc_local_user=${encodeURIComponent(username)}; Path=/; SameSite=Lax`,
+          'kc_local_date=; Path=/; Max-Age=0', // expire cookies left by older previews
+        ]);
+        const app = createApp({
+          store,
+          getUsername: async () => (username === 'anonymous' ? null : username),
+          getPostDateKey: async () => date,
+          now: Date.now,
+        });
+        void getRequestListener(app.fetch)(req, res);
+      });
+    },
+  };
+};

@@ -1,0 +1,305 @@
+import { useEffect, useState, type CSSProperties } from 'react';
+import type { InitResponse, LeaderboardEntry } from '../shared/api';
+import { comboLabel, flairFor, msUntilNextPuzzle, shareText, type BestChain, type ClearEvent, type Rule } from '../shared/engine';
+import { fetchLeaderboard, postComment } from './api';
+import { fmt, fmtDur, reducedMotion, useCountUp, useNow } from './hooks';
+import { paceLevel, paceTier } from './pace';
+import { copyText, showToast } from './platform';
+
+export type Outcome = {
+  practice: boolean;
+  rule: Rule;
+  dayNumber: number;
+  score: number;
+  bestChain: number;
+  maxCombo: number;
+  windows: number[];
+  best: BestChain | null;
+  rank: { rank: number; total: number; percentile: number } | null;
+  status: 'ranked' | 'submitting' | 'failed' | 'unranked';
+  note: string; // why it isn't ranked
+  celebrate: boolean;
+};
+
+type Props = {
+  outcome: Outcome;
+  init: InitResponse;
+  offline: boolean;
+  onPractice: () => void;
+  onBack: (() => void) | null;
+  onRetry: () => void;
+};
+
+// shareText only reads t + points from clears; rebuild them from the per-window totals.
+const clearsOf = (windows: number[]): ClearEvent[] =>
+  windows.map((points, i) => ({ t: i * 10_000, points, len: 0, golds: 0, combo: 0, cells: [], tiles: [] }));
+
+export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry }: Props) => {
+  const shown = useCountUp(o.score, 1200, 0);
+  const now = useNow(1000);
+  const [posted, setPosted] = useState<'idle' | 'posting' | 'done'>('idle');
+  const [copied, setCopied] = useState(false);
+  const [fresh, setFresh] = useState<{ top: LeaderboardEntry[]; players: number } | null>(null);
+  const board = fresh ?? { top: init.top, players: init.players };
+
+  // Keep the leaderboard fresh while the results screen is open.
+  useEffect(() => {
+    if (offline) return;
+    const id = setInterval(() => {
+      fetchLeaderboard().then(
+        (r) => setFresh({ top: r.top, players: r.players }),
+        () => undefined,
+      );
+    }, 30_000);
+    return () => clearInterval(id);
+  }, [offline]);
+
+  const share = shareText(
+    { rule: o.rule, score: o.score, bestChain: o.bestChain, maxCombo: o.maxCombo, clears: clearsOf(o.windows) },
+    o.dayNumber,
+    o.rank ?? undefined,
+  );
+  const flair = flairFor(init.streak.current);
+  const combo = comboLabel(o.maxCombo);
+
+  const copy = async () => {
+    if (await copyText(share)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } else showToast("Couldn't copy, sorry");
+  };
+  const comment = async () => {
+    setPosted('posting');
+    try {
+      const r = await postComment({ text: share });
+      if (!r.ok) throw new Error(r.message ?? 'Could not post');
+      setPosted('done');
+      showToast('Posted to the thread!');
+    } catch (e) {
+      setPosted('idle');
+      showToast(e instanceof Error ? e.message : 'Could not post');
+    }
+  };
+
+  return (
+    <div className="screen results">
+      {o.celebrate && !reducedMotion() && <Confetti />}
+      <section className="res-main">
+        <div className="res-head">
+          {o.practice ? (
+            <span className="badge-practice">PRACTICE</span>
+          ) : (
+            <span className="res-title">Karma Chain #{o.dayNumber}</span>
+          )}
+          <span className="rule-badge" title={o.rule.description}>
+            {o.rule.emoji} {o.rule.name}
+          </span>
+        </div>
+        <div className="res-score">
+          <b>{fmt(shown)}</b>
+          <span>points</span>
+        </div>
+
+        <div className="res-rank">
+          {o.practice ? (
+            <span className="rank-pill muted">Practice · doesn't affect daily rank</span>
+          ) : o.status === 'ranked' && o.rank ? (
+            <span className="rank-pill">
+              <b>#{o.rank.rank}</b> of {fmt(o.rank.total)}
+              {o.rank.total > 1 && (
+                <>
+                  <i>·</i>
+                  <b className="top">Top {o.rank.percentile}%</b>
+                </>
+              )}
+            </span>
+          ) : o.status === 'submitting' ? (
+            <span className="rank-pill muted pulse">Ranking your run…</span>
+          ) : o.status === 'failed' ? (
+            <span className="rank-pill muted">
+              <span className="warn">Couldn't reach the server.</span>
+              <button className="btn-link" onClick={onRetry}>
+                Retry
+              </button>
+            </span>
+          ) : (
+            <span className="rank-pill muted">{o.note}</span>
+          )}
+        </div>
+
+        <div className="res-stats">
+          {o.best ? (
+            <ChainPill best={o.best} />
+          ) : (
+            <span className="stat-chip">
+              ⛓️ Best chain <b>{o.bestChain}</b>
+            </span>
+          )}
+          {combo && (
+            <span className="stat-chip">
+              ⚡ <b>{combo}</b>
+            </span>
+          )}
+          {!o.practice && init.streak.current > 0 && (
+            <span className="stat-chip">
+              🔥 <b>{init.streak.current}</b>-day{flair ? ` · ${flair.emoji} ${flair.title}` : ' streak'}
+            </span>
+          )}
+        </div>
+        <Pace windows={o.windows} seconds={o.rule.durationMs / 1000} />
+
+        <div className="res-actions">
+          {o.practice ? (
+            <div className="act-row">
+              <button className="btn-primary" onClick={onPractice}>
+                🎯 Practice again
+              </button>
+              {onBack && (
+                <button className="btn" onClick={onBack}>
+                  ← Today's result
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="act-row">
+                <button className="btn-primary" onClick={() => void copy()}>
+                  {copied ? '✓ Copied!' : '📋 Copy result'}
+                </button>
+                {o.status === 'ranked' && !offline && (
+                  <button className="btn" aria-label="Post as comment" disabled={posted !== 'idle'} onClick={() => void comment()}>
+                    {posted === 'done' ? (
+                      '✓ Posted!'
+                    ) : posted === 'posting' ? (
+                      'Posting…'
+                    ) : (
+                      <>
+                        💬 <span className="lbl-long">Post as comment</span>
+                        <span className="lbl-short">Comment</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+              <button className="btn btn-sub" onClick={onPractice}>
+                🎯 Practice · all 7 rules
+              </button>
+            </>
+          )}
+        </div>
+        <div className="next">
+          Next puzzle in <b>{fmtDur(msUntilNextPuzzle(now))}</b>
+        </div>
+      </section>
+
+      <section className="res-board">
+        <h2>
+          Today's top 10 <span>{fmt(board.players)} played</span>
+        </h2>
+        <Leaderboard top={board.top} me={init.username} myRank={o.practice ? null : o.rank} myScore={o.score} />
+      </section>
+    </div>
+  );
+};
+
+const tileBg = (v: number) => {
+  const h = 195 - (v - 1) * 24; // same scale as the board
+  return `linear-gradient(160deg, hsl(${h} 85% 68%), hsl(${h} 72% 48%))`;
+};
+
+// 10-second heat cells; same tiers as the share-card emoji (see pace.ts).
+const Pace = ({ windows, seconds }: { windows: number[]; seconds: number }) => (
+  <div className="pace" role="img" aria-label={`Points per 10 seconds: ${windows.map(fmt).join(', ')}`}>
+    <div className="pace-head">
+      <span>{seconds}s pace</span>
+      <span className="pace-ends">
+        0s<i>→</i>
+        {seconds}s
+      </span>
+    </div>
+    <div className="pace-cells">
+      {windows.map((pts, i) => (
+        <span
+          key={i}
+          className={`pace-cell lv${paceLevel(pts)}`}
+          title={`${i * 10}–${Math.min((i + 1) * 10, seconds)}s: ${fmt(pts)} pts (${paceTier(pts).name})`}
+        />
+      ))}
+    </div>
+  </div>
+);
+
+// Miniature of the run's best chain: tiles in drag order + its points.
+const ChainPill = ({ best }: { best: BestChain }) => (
+  <span className="chain-pill stat-chip" aria-label={`Best chain: ${best.tiles.map((t) => t.v).join(', ')} for ${best.points} points`}>
+    <span className="chain-label">⛓️ Best</span>
+    {best.tiles.map((t, i) => (
+      <i key={i} className={t.gold ? 'gold' : ''} style={t.gold ? undefined : { background: tileBg(t.v) }}>
+        {t.v}
+      </i>
+    ))}
+    <b>+{fmt(best.points)}</b>
+  </span>
+);
+
+const Leaderboard = ({
+  top,
+  me,
+  myRank,
+  myScore,
+}: {
+  top: LeaderboardEntry[];
+  me: string;
+  myRank: Outcome['rank'];
+  myScore: number;
+}) => {
+  if (top.length === 0) return <p className="muted lb-empty">No ranked runs yet. Be the first!</p>;
+  const inTop = top.some((e) => e.username === me);
+  return (
+    <ol className="lb">
+      {top.map((e) => (
+        <li key={e.username} className={e.username === me ? 'me' : ''}>
+          <span className={`lb-rank${e.rank <= 3 ? ` podium p${e.rank}` : ''}`}>{e.rank}</span>
+          <span className="lb-name">u/{e.username}</span>
+          <span className="lb-score">{fmt(e.score)}</span>
+        </li>
+      ))}
+      {!inTop && myRank && (
+        <li className="me">
+          <span className="lb-rank">{myRank.rank}</span>
+          <span className="lb-name">u/{me}</span>
+          <span className="lb-score">{fmt(myScore)}</span>
+        </li>
+      )}
+    </ol>
+  );
+};
+
+const COLORS = ['#ff4500', '#ffc93c', '#46d160', '#24a0ed', '#f2f5f6', '#ff66ac'];
+
+const Confetti = () => {
+  const [pieces] = useState(() =>
+    Array.from({ length: 90 }, (_, i) => ({
+      left: Math.random() * 100,
+      delay: Math.random() * 600,
+      dur: 1800 + Math.random() * 1600,
+      drift: (Math.random() - 0.5) * 160,
+      spin: (Math.random() - 0.5) * 1440,
+      color: COLORS[i % COLORS.length] ?? '#ff4500',
+    })),
+  );
+  return (
+    <div className="confetti" aria-hidden="true">
+      {pieces.map((p, i) => {
+        const style: CSSProperties = {
+          left: `${p.left}%`,
+          background: p.color,
+          animationDelay: `${p.delay}ms`,
+          animationDuration: `${p.dur}ms`,
+          ...{ '--drift': `${p.drift}px`, '--spin': `${p.spin}deg` },
+        };
+        return <i key={i} style={style} />;
+      })}
+    </div>
+  );
+};

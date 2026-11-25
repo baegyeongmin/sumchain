@@ -1,0 +1,11 @@
+node_modules
+.DS_Store
+dist
+.env
+
+# Internal workspace & submission notes
+TASKS/
+PM_BRIEFING.md
+PM_STATUS.md
+HERDR_PLAYBOOK.md
+SUBMISSION_GUIDE.md
