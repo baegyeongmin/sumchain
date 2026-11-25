@@ -19,6 +19,7 @@ import type {
   TwistResponse,
 } from '../shared/api';
 import {
+  applyMods,
   bestChain,
   dateKeyOf,
   flairFor,
@@ -27,6 +28,7 @@ import {
   NO_MODS,
   replay,
   ruleFor,
+  shareTextFrom,
   shareWindows,
 } from '../shared/engine';
 import { bonusFor, goalProgress } from '../shared/community';
@@ -56,6 +58,12 @@ const DAY_MS = 86_400_000;
 export const START_SLACK_MS = 60_000;
 /** Runs for yesterday's board still count for the streak this long past UTC midnight. */
 export const MIDNIGHT_GRACE_MS = 5_000;
+/**
+ * A run can't be submitted sooner after its start than its last move's t minus this slack.
+ * Generous on purpose: /api/start is fire-and-forget and may land seconds late on a cold start;
+ * an instant solver submits ~0 s after start, so 10 s still catches it.
+ */
+export const MIN_PLAY_SLACK_MS = 10_000;
 const emptyStreak = (): Streak => ({ current: 0, best: 0, lastDate: null });
 const resultKey = (date: string, user: string): string =>
   `sc:result:${date}:${user}`;
@@ -406,23 +414,38 @@ export const createApp = (deps: AppDeps): Hono => {
     const date = body.dateKey;
     const problem = await rankError(date, now);
     if (problem) return c.json(error(problem), 400);
-    const eligible = streakEligibleAt(date, now);
     const key = resultKey(date, user);
-    let raw = await store.get(key);
+    const [stored, startRaw] = await Promise.all([
+      store.get(key),
+      store.get(startKey(date, user)),
+    ]);
+    let raw = stored;
+    // No start record → no deadline and submit-time eligibility (older clients).
+    const started = startRaw === undefined ? null : Number(startRaw);
+    const deadline =
+      started === null
+        ? Infinity
+        : started + ruleFor(date).durationMs + END_GRACE_MS + START_SLACK_MS;
+    // A started run belongs to the day it started on, however late its submit lands (within the deadline).
+    const eligible =
+      started === null
+        ? streakEligibleAt(date, now)
+        : started >= midnight(date) &&
+          started < midnight(date) + DAY_MS &&
+          now <= deadline;
     let alreadyPlayed = raw !== undefined;
     let claimed = false;
     if (raw === undefined) {
-      // No start record → no deadline (older clients); a stored result is still returned on retry.
-      const started = await store.get(startKey(date, user));
-      if (
-        started !== undefined &&
-        now > Number(started) + ruleFor(date).durationMs + END_GRACE_MS + START_SLACK_MS
-      )
+      // A stored result is still returned on retry, past the deadline too.
+      if (now > deadline)
         return c.json(error('This run already ended, so it can no longer be ranked'), 400);
       const checked = replay(date, body.moves, await modsFor(date, today));
       if (!checked.ok)
         return c.json(error(`Run rejected: ${checked.error}.`), 400);
       const s = checked.state;
+      const lastT = s.moves[s.moves.length - 1]?.t ?? 0;
+      if (started !== null && now - started < lastT - MIN_PLAY_SLACK_MS)
+        return c.json(error('This run finished faster than it was played'), 400);
       const saved: SavedResult = {
         score: s.score,
         bestChain: s.bestChain,
@@ -532,25 +555,27 @@ export const createApp = (deps: AppDeps): Hono => {
   app.post('/api/comment', async (c) => {
     const user = await deps.getUsername();
     if (!user) return c.json(error('Log in to post a result'), 401);
-    const body: unknown = await c.req.json();
-    if (
-      !isObject(body) ||
-      typeof body.text !== 'string' ||
-      !body.text.startsWith('SumChain #') ||
-      body.text.length > 500 ||
-      !body.text.trim()
-    )
-      return c.json(
-        error('Expected a SumChain result of at most 500 characters'),
-        400
-      );
+    // Any body is ignored: the card is built only from the stored, server-replayed result.
+    const today = dateKeyOf(deps.now());
+    const date = await postDate(today);
+    const result = await resultFor(date, user);
+    if (!result)
+      return c.json(error('Play this puzzle first to post your result'), 404);
+    const rule = applyMods(ruleFor(date), await modsFor(date, today));
+    const card = shareTextFrom(result, rule, dayNumberOf(date), {
+      rank: result.rank,
+      total: result.total,
+    });
+    // Attribution survives playtest, where Devvit may post as the app account.
+    const text = `${card}\n\n— u/${user}`;
     if (!deps.postComment)
       return c.json<CommentResponse>({
         type: 'comment',
         ok: false,
         message: 'Comment posting is unavailable in local preview.',
+        text,
       });
-    const key = `sc:comment:${await postDate(dateKeyOf(deps.now()))}:${user}`;
+    const key = `sc:comment:${date}:${user}`;
     if (!(await store.setIfAbsent(key, 'posted')))
       return c.json<CommentResponse>(
         {
@@ -561,9 +586,8 @@ export const createApp = (deps: AppDeps): Hono => {
         429
       );
     try {
-      // Attribution survives playtest, where Devvit may post as the app account.
-      const result = await deps.postComment(`${body.text}\n\n— u/${user}`);
-      return c.json<CommentResponse>({ type: 'comment', ok: true, ...result });
+      const posted = await deps.postComment(text);
+      return c.json<CommentResponse>({ type: 'comment', ok: true, ...posted, text });
     } catch (err) {
       await store.del(key);
       throw err;

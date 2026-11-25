@@ -85,18 +85,28 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
   const rectRef = useRef<DOMRect | null>(null);
   const lastPt = useRef<{ x: number; y: number } | null>(null);
   const pointerId = useRef<number | null>(null);
+  const fanfareRef = useRef<number | null>(null); // pending onEnd timer during the "Time!" fanfare
   const cbs = useRef({ onStart, onAbandon });
   useEffect(() => {
     cbs.current = { onStart, onAbandon };
   });
 
-  // Honest backgrounding: leaving mid-run ends it and hands the moves so far to the server, once.
+  // Honest backgrounding: leaving mid-run (or during the "Time!" fanfare) ends it and hands the
+  // run to the server via the keepalive path, exactly once.
   useEffect(() => {
-    if (phase !== 'running') return;
+    if (phase === 'ready') return;
     const bail = (e: Event) => {
       if (e.type !== 'pagehide' && document.visibilityState !== 'hidden') return;
       const abandon = cbs.current.onAbandon;
-      if (!abandon || phaseRef.current !== 'running' || gameRef.current.moves.length === 0) return;
+      if (!abandon) return;
+      if (fanfareRef.current !== null) {
+        // Finished run, onEnd not fired yet: cancel it and submit the full run now.
+        clearTimeout(fanfareRef.current);
+        fanfareRef.current = null;
+        abandon(gameRef.current);
+        return;
+      }
+      if (phaseRef.current !== 'running' || gameRef.current.moves.length === 0) return;
       phaseRef.current = 'over';
       setPhase('over');
       abandon(gameRef.current);
@@ -283,7 +293,10 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
     setP([]);
     sfx.fanfare();
     sfx.haptic([30, 60, 30]);
-    setTimeout(() => onEnd(gameRef.current), 1500);
+    fanfareRef.current = window.setTimeout(() => {
+      fanfareRef.current = null;
+      onEnd(gameRef.current);
+    }, 1500);
   };
 
   const last = game.clears[game.clears.length - 1];

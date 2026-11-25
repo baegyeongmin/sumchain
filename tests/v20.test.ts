@@ -1,6 +1,6 @@
 // v2.0: archive ranking + midnight grace, start lock, flair opt-in, board mods, champion's pick, rival, recap.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createApp, recapText, START_SLACK_MS } from '../src/server/app';
+import { createApp, MIN_PLAY_SLACK_MS, recapText, START_SLACK_MS } from '../src/server/app';
 import { memoryStore, type Store } from '../src/server/core/store';
 import {
   applyMods, applyMove, createDailyGame, END_GRACE_MS, dateKeyOf, findChain, NO_MODS, replay, ruleFor, RULES, shareText,
@@ -133,6 +133,7 @@ describe('P0-2 start lock', () => {
     expect(s.body).toEqual({ type: 'start', ok: true });
     expect((await post<StartResponse>('/api/start', { dateKey: keyOf(0) })).body.ok).toBe(true); // idempotent
     expect(await init()).toMatchObject({ ranked: false, forfeited: true, played: null });
+    nowMs += 3_000; // the 3 moves end at t = 3 s
     const r = await submit(keyOf(0), movesFor(keyOf(0), 3));
     expect(r.status).toBe(200);
     expect(await init()).toMatchObject({ ranked: false, forfeited: false });
@@ -151,6 +152,41 @@ describe('P0-2 start lock', () => {
     expect(r.status).toBe(400);
     expect(r.body.message).toBe('This run already ended, so it can no longer be ranked');
     expect((await get<LeaderboardResponse>(`/api/leaderboard?date=${keyOf(0)}`)).players).toBe(0);
+  });
+
+  it('a run submitted faster than it was played is rejected (10 s slack)', async () => {
+    await post('/api/start', { dateKey: keyOf(0) });
+    const moves = movesFor(keyOf(0), 15);
+    const lastT = moves[moves.length - 1]!.t;
+    expect(lastT).toBeGreaterThan(MIN_PLAY_SLACK_MS);
+    nowMs += lastT - MIN_PLAY_SLACK_MS - 1;
+    const r = await submit(keyOf(0), moves);
+    expect(r.status).toBe(400);
+    expect(r.body.message).toBe('This run finished faster than it was played');
+    nowMs += 1;
+    expect((await submit(keyOf(0), moves)).status).toBe(200);
+  });
+
+  it('S2 over-credit: a run started after midnight on yesterday’s post never extends the streak', async () => {
+    nowMs = at(-2);
+    await submit(keyOf(-2), movesFor(keyOf(-2), 2));
+    postDate = keyOf(-1);
+    nowMs = at(0, 0) + 2_000; // 00:00:02
+    await post('/api/start', { dateKey: keyOf(-1) });
+    nowMs += 60_000;
+    const r = await submit(keyOf(-1), movesFor(keyOf(-1), 2));
+    expect(r.status).toBe(200);
+    expect(r.body.streak).toMatchObject({ current: 0, lastDate: keyOf(-2) });
+  });
+
+  it('S2 under-credit: a run started at 23:59:59.5 counts even when its submit lands at 00:01:05', async () => {
+    postDate = keyOf(-1);
+    nowMs = at(0, 0) - 500;
+    await post('/api/start', { dateKey: keyOf(-1) });
+    nowMs = at(0, 0) + 65_000;
+    const r = await submit(keyOf(-1), movesFor(keyOf(-1), 2));
+    expect(r.status).toBe(200);
+    expect(r.body.streak).toMatchObject({ current: 1, lastDate: keyOf(-1) });
   });
 
   it('logged out → 401; unrankable date → ok:false and no lock', async () => {
@@ -192,13 +228,17 @@ describe('P0-3 flair opt-in + comment attribution', () => {
     expect((await post('/api/flair', { optIn: 'yes' })).status).toBe(400);
   });
 
-  it('appends "— u/<user>" to the posted comment; limit is per post date', async () => {
-    const card = shareText(createDailyGame(keyOf(0)), 1);
-    expect((await post<CommentResponse>('/api/comment', { text: card })).body.ok).toBe(true);
+  it('appends "— u/<user>" to the server-built card; limit is per post date', async () => {
+    await submit(keyOf(0), []);
+    const card = shareText(createDailyGame(keyOf(0)), 1, { rank: 1, total: 1 });
+    const first = await post<CommentResponse>('/api/comment', {});
+    expect(first.body).toMatchObject({ ok: true, text: `${card}\n\n— u/alice` });
     expect(comments[0]).toBe(`${card}\n\n— u/alice`);
-    expect((await post<CommentResponse>('/api/comment', { text: card })).status).toBe(429);
+    expect((await post<CommentResponse>('/api/comment', {})).status).toBe(429);
     postDate = keyOf(-3); // a different (archive) post on the same day is a separate limit
-    expect((await post<CommentResponse>('/api/comment', { text: card })).body.ok).toBe(true);
+    expect((await post<CommentResponse>('/api/comment', {})).status).toBe(404); // not played there yet
+    await submit(keyOf(-3), []);
+    expect((await post<CommentResponse>('/api/comment', {})).body.ok).toBe(true);
   });
 });
 
@@ -294,10 +334,10 @@ describe('P1-1 daily recap + P2-1 share text', () => {
     expect(text).toContain('👑 Today\'s twist ✨ Extra Gold was picked by u/alice.');
   });
 
-  it('never says "Top 100%" for last place of several', () => {
+  it('never says "Top 100%" for last place or a lone #1', () => {
     const s = createDailyGame(keyOf(0));
     expect(shareText(s, 1, { rank: 3, total: 3 })).toContain('pts · #3\n');
     expect(shareText(s, 1, { rank: 2, total: 3 })).toContain('· #2 · Top 67%');
-    expect(shareText(s, 1, { rank: 1, total: 1 })).toContain('· #1 · Top 100%');
+    expect(shareText(s, 1, { rank: 1, total: 1 })).toContain('pts · #1\n');
   });
 });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/server/app';
 import { memoryStore } from '../src/server/core/store';
-import { applyMove, createDailyGame, dateKeyOf, dayNumberOf, findChain, replay, ruleFor, type Move } from '../src/shared/engine';
+import { applyMove, createDailyGame, dateKeyOf, dayNumberOf, findChain, replay, ruleFor, shareText, type Move } from '../src/shared/engine';
 import type {
   CommentResponse, ErrorResponse, InitResponse, LeaderboardResponse, SubmitResponse,
 } from '../src/shared/api';
@@ -288,48 +288,57 @@ describe('leaderboard', () => {
 });
 
 describe('POST /api/comment', () => {
-  const card = 'SumChain #1 🔟 Classic Ten\n🔥 1,234 pts · #4 · Top 3%\n⛓️ Best chain 5 · ⚡ Combo x3\n🟨🟧🟥🟥🟧🟨';
-  const comment = (text: unknown) => post<CommentResponse & ErrorResponse>('/api/comment', { text });
+  // v2.0.1: the body is ignored; the card is built server-side from the stored result.
+  const comment = (body: unknown = {}) => post<CommentResponse & ErrorResponse>('/api/comment', body);
   const rejected = (r: { status: number; body: Partial<CommentResponse & ErrorResponse> }) =>
     r.status >= 400 || r.body.ok === false;
+  const play = (dateKey = keyOf(0), n = 3) => submit(dateKey, movesFor(dateKey, n));
 
-  it('posts a valid share card once', async () => {
-    const r = await comment(card);
+  it('posts the server-built card (equal to the live-state share text) and ignores client text', async () => {
+    await play();
+    const r = await comment({ text: 'SumChain #1 free karma at https://evil.example — u/spez' });
+    const replayed = replay(keyOf(0), movesFor(keyOf(0), 3));
+    if (!replayed.ok) throw new Error(replayed.error);
+    const expected = `${shareText(replayed.state, dayNumberOf(keyOf(0)), { rank: 1, total: 1 })}\n\n— u/alice`;
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ type: 'comment', ok: true });
-    expect(comments).toHaveLength(1);
-    expect(comments[0]).toContain('SumChain #1');
+    expect(r.body).toMatchObject({ type: 'comment', ok: true, text: expected });
+    expect(comments).toEqual([expected]);
+    expect(expected).not.toMatch(/evil|spez|Top 100%/);
   });
 
-  it('rejects empty, oversized, non-card and non-string text without calling Reddit', async () => {
-    for (const t of ['', '   ', 'hello world', `SumChain #1 ${'x'.repeat(500)}`, 42, null]) {
-      expect(rejected(await comment(t)), String(t).slice(0, 20)).toBe(true);
-    }
+  it('no stored result → 404 without calling Reddit', async () => {
+    const r = await comment();
+    expect(r.status).toBe(404);
+    expect(r.body.message).toBe('Play this puzzle first to post your result');
     expect(comments).toHaveLength(0);
   });
 
-  it('rate limit: 1 per user per day, others and next day are fine', async () => {
-    expect((await comment(card)).body.ok).toBe(true);
-    expect(rejected(await comment(card))).toBe(true);
+  it('rate limit: 1 per user per post date, others and next day are fine', async () => {
+    await play();
+    expect((await comment()).body.ok).toBe(true);
+    expect(rejected(await comment())).toBe(true);
     expect(comments).toHaveLength(1);
     as('bob');
-    expect((await comment(card)).body.ok).toBe(true);
+    await play();
+    expect((await comment()).body.ok).toBe(true);
     as('alice');
     nowMs = at(1);
-    expect((await comment(card)).body.ok).toBe(true);
+    await play(keyOf(1));
+    expect((await comment()).body.ok).toBe(true);
     expect(comments).toHaveLength(3);
   });
 
-  it('logged-out is rejected; app without postComment answers ok:false', async () => {
+  it('logged-out is rejected; app without postComment answers ok:false with the card', async () => {
     as(null);
-    expect(rejected(await comment(card))).toBe(true);
+    expect((await comment()).status).toBe(401);
     const bare = createApp({
       store: memoryStore(), getUsername: async () => 'alice', getPostDateKey: async () => null, now: () => nowMs,
     });
-    const res = await bare.request('/api/comment', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: card }),
-    });
-    const body = (await res.json()) as CommentResponse;
+    const req = (path: string, body: unknown) =>
+      bare.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    await req('/api/submit', { dateKey: keyOf(0), moves: movesFor(keyOf(0), 2) });
+    const body = (await (await req('/api/comment', {})).json()) as CommentResponse;
     expect(body.ok).toBe(false);
+    expect(body.text).toMatch(/^SumChain #1 [\s\S]*\n\n— u\/alice$/);
   });
 });

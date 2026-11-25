@@ -339,8 +339,8 @@ export const shareText = (
   rank?: { rank: number; total: number },
 ): string => {
   const pct = rank ? Math.max(1, Math.ceil((rank.rank / rank.total) * 100)) : null;
-  // Last of several isn't "Top 100%": just "#N".
-  const pctPart = rank && !(rank.rank === rank.total && rank.total > 1) ? ` · Top ${pct}%` : '';
+  // Last place (or a lone #1) isn't "Top 100%": just "#N".
+  const pctPart = rank && rank.total > 1 && rank.rank < rank.total ? ` · Top ${pct}%` : '';
   const rankPart = rank ? ` · #${rank.rank}${pctPart}` : '';
   return [
     `SumChain #${dayNumber} ${s.rule.emoji} ${s.rule.name}`,
@@ -349,6 +349,25 @@ export const shareText = (
     shareWindows(s).map(windowEmoji).join(''),
   ].join('\n');
 };
+
+/** The same card from a stored result's per-window totals (shareText only reads clear t + points). */
+export const shareTextFrom = (
+  r: { score: number; bestChain: number; maxCombo: number; windows: readonly number[] },
+  rule: Rule,
+  dayNumber: number,
+  rank?: { rank: number; total: number },
+): string =>
+  shareText(
+    {
+      rule,
+      score: r.score,
+      bestChain: r.bestChain,
+      maxCombo: r.maxCombo,
+      clears: r.windows.map((points, i) => ({ t: i * 10_000, points, len: 0, golds: 0, combo: 0, cells: [], tiles: [] })),
+    },
+    dayNumber,
+    rank,
+  );
 
 // ---------- flair ----------
 export const FLAIRS = [

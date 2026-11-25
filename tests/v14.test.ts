@@ -5,7 +5,7 @@ import { createApp, type AppDeps } from '../src/server/app';
 import { memoryStore } from '../src/server/core/store';
 import { goalProgress } from '../src/shared/community';
 import { applyMove, createDailyGame, dateKeyOf, findChain, flairFor, shareText, type Move } from '../src/shared/engine';
-import type { InitResponse, LeaderboardResponse, SubmitResponse } from '../src/shared/api';
+import type { CommentResponse, InitResponse, LeaderboardResponse, SubmitResponse } from '../src/shared/api';
 
 const NOW = Date.UTC(2026, 10, 25, 12);
 const DAY = dateKeyOf(NOW);
@@ -142,9 +142,11 @@ describe('SumChain branding', () => {
     ]);
     const h = harness({ postComment: async () => ({}) });
     await h.submit(movesFor(2));
-    const post = (text: string) =>
-      h.app.request('/api/comment', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
-    expect((await post('Karma Chain #1 old brand')).status).toBe(400);
-    expect((await post(shareText(s, 1))).status).toBe(200);
+    // The server ignores client text (v2.0.1) and posts its own SumChain card.
+    const res = await h.app.request('/api/comment', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Karma Chain #1 old brand' }),
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as CommentResponse).text).toMatch(/^SumChain #1 /);
   });
 });

@@ -58,7 +58,7 @@ const Splash = () => {
   const rule = init ? ruleById(init.ruleId) : ruleFor(dateKey);
   const day = init?.dayNumber ?? dayNumberOf(dateKey);
   const played = init?.played;
-  const rival = !played && init?.rival;
+  const rival = !played && !init?.forfeited && init?.rival;
   const todayPost = init && init.dateKey !== init.todayKey ? init.todayPostId : undefined;
 
   return (

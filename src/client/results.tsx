@@ -81,7 +81,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
   const comment = async () => {
     setPosted('posting');
     try {
-      const r = await postComment({ text: share });
+      const r = await postComment({});
       if (!r.ok) throw new Error(r.message ?? 'Could not post');
       setPosted('done');
       showToast('Posted to the thread!');

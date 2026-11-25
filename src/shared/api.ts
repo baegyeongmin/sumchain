@@ -104,9 +104,13 @@ export type LeaderboardResponse = {
   communityGoal: CommunityGoal;
 };
 
-/** POST /api/comment  body: CommentRequest. Posts the share card on this post; server appends "— u/<user>". */
-export type CommentRequest = { text: string };
-export type CommentResponse = { type: 'comment'; ok: boolean; url?: string; message?: string };
+/**
+ * POST /api/comment  body: CommentRequest (empty object; v2.0.1).
+ * The server builds the spoiler-free card itself with shareText() from the STORED result for this
+ * post's date (404 if the user has no result), appends "— u/<user>" and returns the posted text.
+ */
+export type CommentRequest = Record<string, never>;
+export type CommentResponse = { type: 'comment'; ok: boolean; url?: string; message?: string; text?: string };
 
 /** POST /api/flair  body: FlairRequest. Opt-in streak flair (default off). applied = flair was set now. */
 export type FlairRequest = { optIn: boolean };
