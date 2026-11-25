@@ -287,7 +287,7 @@ describe('leaderboard', () => {
 });
 
 describe('POST /api/comment', () => {
-  const card = 'Karma Chain #1 🔟 Classic Ten\n🔥 1,234 pts · #4 · Top 3%\n⛓️ Best chain 5 · ⚡ Combo x3\n🟨🟧🟥🟥🟧🟨';
+  const card = 'SumChain #1 🔟 Classic Ten\n🔥 1,234 pts · #4 · Top 3%\n⛓️ Best chain 5 · ⚡ Combo x3\n🟨🟧🟥🟥🟧🟨';
   const comment = (text: unknown) => post<CommentResponse & ErrorResponse>('/api/comment', { text });
   const rejected = (r: { status: number; body: Partial<CommentResponse & ErrorResponse> }) =>
     r.status >= 400 || r.body.ok === false;
@@ -297,11 +297,11 @@ describe('POST /api/comment', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ type: 'comment', ok: true });
     expect(comments).toHaveLength(1);
-    expect(comments[0]).toContain('Karma Chain #1');
+    expect(comments[0]).toContain('SumChain #1');
   });
 
   it('rejects empty, oversized, non-card and non-string text without calling Reddit', async () => {
-    for (const t of ['', '   ', 'hello world', `Karma Chain #1 ${'x'.repeat(500)}`, 42, null]) {
+    for (const t of ['', '   ', 'hello world', `SumChain #1 ${'x'.repeat(500)}`, 42, null]) {
       expect(rejected(await comment(t)), String(t).slice(0, 20)).toBe(true);
     }
     expect(comments).toHaveLength(0);

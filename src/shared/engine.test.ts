@@ -88,14 +88,17 @@ describe('share & flair', () => {
     applyMove(s, findChain(s)!, 3000);
     const txt = shareText(s, 1, { rank: 4, total: 100 });
     expect(txt.split('\n')).toHaveLength(4);
-    expect(txt).toContain('Karma Chain #1');
+    expect(txt).toContain('SumChain #1');
     expect(txt).toContain('Top 4%');
     expect(txt).not.toMatch(/\d:\d/); // no tile ids / board info
   });
   it('flair thresholds', () => {
     expect(flairFor(0)).toBeNull();
-    expect(flairFor(3)?.title).toBe('Regular');
-    expect(flairFor(31)?.title).toBe('Karma Legend');
+    expect(flairFor(1)?.title).toBe('Spark');
+    expect(flairFor(3)?.title).toBe('Linker');
+    expect(flairFor(7)?.title).toBe('Weaver');
+    expect(flairFor(14)?.title).toBe('Chain Master');
+    expect(flairFor(31)?.title).toBe('Grandmaster');
   });
 });
 

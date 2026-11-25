@@ -1,4 +1,4 @@
-# KARMA CHAIN — Game Design (LOCKED v1.0, 2026-11-25)
+# SUMCHAIN — Game Design (LOCKED v1.0, 2026-11-25)
 
 > **One line:** *Drag a chain of tiles that adds up to today's number. 60 seconds. Same board for all of Reddit.*
 
@@ -6,7 +6,7 @@
 
 | Candidate | Pitch | UX (5-sec rules) | Polish risk | Reddit-y | Fresh daily | Verdict |
 |---|---|---|---|---|---|---|
-| **A. Karma Chain** | 60s score attack: drag paths of number tiles that sum to the daily target; cleared tiles fall, combos chain | ★★★ "add up to 10" is instantly understood | Low (grid + DOM/CSS anims) | ★★★ wide score spread → meaningful leaderboard & percentile, brag-able share card | ★★★ daily seed + **daily rule modifier** (7 rotating rules) | **WINNER** |
+| **A. SumChain** | 60s score attack: drag paths of number tiles that sum to the daily target; cleared tiles fall, combos chain | ★★★ "add up to 10" is instantly understood | Low (grid + DOM/CSS anims) | ★★★ wide score spread → meaningful leaderboard & percentile, brag-able share card | ★★★ daily seed + **daily rule modifier** (7 rotating rules) | **WINNER** |
 | B. Word Ladder Daily | change one letter per step to reach the target word | ★★ | Medium (needs dictionary bundle) | ★★ binary solve/fail, weak leaderboard | ★★ | rejected: dictionary weight, little spread |
 | C. Orbit Timing | tap to launch rings into gaps | ★★★ | High (physics feel, fairness across devices/frame rates) | ★★ | ★ seed matters little | rejected: frame-rate fairness, not a "puzzle of the day" |
 
@@ -54,11 +54,13 @@ Long chains of small numbers are the skill expression (a 6-tile chain = 360 vs a
 4. **Practice:** random seed, today's rule by default plus a **7-rule picker** (before first touch; last choice remembered), never submitted, labelled "PRACTICE". *(v1.1)*
 
 ## 5. Community layer
-- Leaderboard: Redis ZSET `kc:lb:{dateKey}` member=username score=points. One ranked run per user per day.
-- Streak: consecutive UTC days played. Flair titles: 1 🌱 Lurker · 3 🔥 Regular · 7 ⭐ Power User · 14 💎 Top Contributor · 30 🏆 Karma Legend.
+- Leaderboard: Redis ZSET `sc:lb:{dateKey}` member=username score=points. One ranked run per user per day.
+- Streak: consecutive UTC days played. Flair titles (v1.4, in-world, also set as **real subreddit user flair**): 1 ✨ Spark · 3 🔗 Linker · 7 ⚡ Weaver · 14 🔥 Chain Master · 30 👑 Grandmaster.
+- **Subreddit Daily Community Goal (v1.4):** total tiles cleared by all ranked runs today; milestones 200/500/1.5k/5k/15k/50k, then +50k. Shown on splash and results.
+- **Snoovatars (v1.4)** on the top 10 (cached at submit; colored-initial fallback).
 - Share card (spoiler-free — no board, only performance shape; one emoji per 10 s window):
 ```
-Karma Chain #12 ⭐ Gold Rush
+SumChain #12 ⭐ Gold Rush
 🔥 2,340 pts · #4 · Top 3%
 ⛓️ Best chain 7 · ⚡ Combo 6 (×2.2)      ← combo part omitted when max combo is 0 (v1.1)
 🟨🟧🟥🟥🟧🟨

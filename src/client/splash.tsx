@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { InitResponse } from '../shared/api';
 import { dateKeyOf, dayNumberOf, ruleById, ruleFor } from '../shared/engine';
 import { fetchInit } from './api';
+import { GoalBar } from './goal';
 import { fmt } from './hooks';
 import { Logo } from './logo';
 import { expandGame } from './platform';
@@ -35,7 +36,7 @@ const Splash = () => {
       <div className="brand">
         <Logo size={44} />
         <h1>
-          KARMA <span>CHAIN</span>
+          SUM<span>CHAIN</span>
         </h1>
       </div>
       <p className="splash-rule">
@@ -63,6 +64,7 @@ const Splash = () => {
           ▶ Play
         </button>
       )}
+      {init && <GoalBar goal={init.communityGoal} />}
     </div>
   );
 };

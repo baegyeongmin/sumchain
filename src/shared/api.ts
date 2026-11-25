@@ -1,7 +1,11 @@
 // HTTP contract between client (src/client) and server (src/server + local preview). PM-owned.
+import type { GoalProgress } from './community';
 import type { BestChain, Move, RuleId } from './engine';
 
-export type LeaderboardEntry = { rank: number; username: string; score: number };
+export type LeaderboardEntry = { rank: number; username: string; score: number; avatarUrl?: string };
+
+/** Subreddit Daily Community Goal: tiles cleared by all ranked runs for the puzzle date. */
+export type CommunityGoal = GoalProgress & { subredditName: string };
 
 export type Streak = { current: number; best: number; lastDate: string | null };
 
@@ -30,6 +34,7 @@ export type InitResponse = {
   streak: Streak;
   players: number; // total players for dateKey
   top: LeaderboardEntry[]; // top 10 for dateKey
+  communityGoal: CommunityGoal;
 };
 
 /** POST /api/submit  body: SubmitRequest */
@@ -41,6 +46,7 @@ export type SubmitResponse = {
   streak: Streak;
   top: LeaderboardEntry[];
   alreadyPlayed: boolean; // true → result is the earlier stored run, this submission was ignored
+  communityGoal: CommunityGoal;
 };
 
 /** GET /api/leaderboard?date=YYYY-MM-DD */
@@ -50,6 +56,7 @@ export type LeaderboardResponse = {
   players: number;
   top: LeaderboardEntry[];
   me: LeaderboardEntry | null;
+  communityGoal: CommunityGoal;
 };
 
 /** POST /api/comment  body: CommentRequest — posts the share card as a comment on this post */

@@ -16,7 +16,7 @@ const app = createApp({
   getUsername: async () => (await reddit.getCurrentUsername()) ?? null,
   getPostDateKey: async () => {
     if (!context.postId) return null;
-    const mapped = await redis.get(`kc:postDate:${context.postId}`);
+    const mapped = await redis.get(`sc:postDate:${context.postId}`);
     if (mapped) return mapped;
     return typeof context.postData?.dateKey === 'string'
       ? context.postData.dateKey
@@ -32,11 +32,17 @@ const app = createApp({
     });
     return { url: comment.url };
   },
+  getSubredditName: async () => context.subredditName ?? null,
+  setUserFlair: async (username, text) => {
+    if (!context.subredditName) return;
+    await reddit.setUserFlair({ subredditName: context.subredditName, username, text });
+  },
+  getAvatarUrl: (username) => reddit.getSnoovatarUrl(username),
 });
 
 const createDailyPost = async (): Promise<string> => {
   const dateKey = dateKeyOf(Date.now());
-  const key = `kc:dailyPost:${dateKey}`;
+  const key = `sc:dailyPost:${dateKey}`;
   const existing = await redis.get(key);
   if (existing) return existing;
   const lock = `${key}:creating`;
@@ -55,12 +61,12 @@ const createDailyPost = async (): Promise<string> => {
     if (duplicate) return duplicate;
     const rule = ruleFor(dateKey);
     const post = await reddit.submitCustomPost({
-      title: `Karma Chain #${dayNumberOf(dateKey)} — ${rule.emoji} ${rule.name} | Can you beat today's board?`,
+      title: `SumChain #${dayNumberOf(dateKey)} — ${rule.emoji} ${rule.name} | Can you beat today's board?`,
       entry: 'default',
       postData: { dateKey },
     });
     await redis.set(key, post.id);
-    await redis.set(`kc:postDate:${post.id}`, dateKey);
+    await redis.set(`sc:postDate:${post.id}`, dateKey);
     return post.id;
   } finally {
     await redis.del(lock);

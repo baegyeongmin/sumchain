@@ -2,6 +2,7 @@ import './styles.css';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { InitResponse, MyResult } from '../shared/api';
+import { goalProgress } from '../shared/community';
 import {
   RULES,
   bestChain,
@@ -40,6 +41,7 @@ const offlineInit = (): InitResponse => {
     streak: { current: 0, best: 0, lastDate: null },
     players: 0,
     top: [],
+    communityGoal: { ...goalProgress(0), subredditName: '' },
   };
 };
 
@@ -68,7 +70,7 @@ const App = () => {
   const [practice, setPractice] = useState<Outcome | null>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
   const [practiceRule, setPracticeRule] = useState<RuleId | null>(() => {
-    const saved = lsGet('kc:practiceRule');
+    const saved = lsGet('sc:practiceRule');
     return RULES.find((r) => r.id === saved)?.id ?? null;
   });
 
@@ -108,7 +110,7 @@ const App = () => {
       (r) => {
         setPending(null);
         setBoot((x) =>
-          x && { ...x, init: { ...x.init, ranked: false, played: r.result, streak: r.streak, top: r.top, players: r.result.total } },
+          x && { ...x, init: { ...x.init, ranked: false, played: r.result, streak: r.streak, top: r.top, players: r.result.total, communityGoal: r.communityGoal } },
         );
         setDaily(
           (d) =>
@@ -147,8 +149,8 @@ const App = () => {
         setPractice({ ...base, practice: true, status: 'unranked', note: 'Practice: never submitted', celebrate: false });
         return;
       }
-      const best = Number(lsGet('kc:best') ?? 0);
-      if (g.score > best) lsSet('kc:best', String(g.score));
+      const best = Number(lsGet('sc:best') ?? 0);
+      if (g.score > best) lsSet('sc:best', String(g.score));
       const ranked = init.ranked && !boot.offline;
       setDaily({
         ...base,
@@ -162,7 +164,7 @@ const App = () => {
     const onPickRule = run.practice
       ? (id: RuleId) => {
           setPracticeRule(id);
-          lsSet('kc:practiceRule', id);
+          lsSet('sc:practiceRule', id);
           startPractice(id);
         }
       : null;

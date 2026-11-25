@@ -1,8 +1,8 @@
-# ⛓️ Karma Chain
+# ⛓️ SumChain
 
 > **Drag a chain of tiles that adds up to today's number. 60 seconds. Same board for all of Reddit.**
 
-Karma Chain is a daily puzzle-score-attack built on **Reddit Developer Platform (Devvit Web)** as an Interactive Post for *Reddit's Game of the Day Hackathon 2026*.
+SumChain is a daily puzzle-score-attack built on **Reddit Developer Platform (Devvit Web)** as an Interactive Post for *Reddit's Game of the Day Hackathon 2026*.
 Everyone gets the **same deterministic board** every UTC day, plays **one ranked 60-second run**, and competes on a **community leaderboard** — then brags with a **spoiler-free emoji card**.
 
 <!-- Screenshots (replace with real captures) -->
@@ -34,17 +34,17 @@ Everyone gets the **same deterministic board** every UTC day, plays **one ranked
 
 ## Why it fits the judging criteria
 
-| Pillar | What Karma Chain does |
+| Pillar | What SumChain does |
 |---|---|
 | **Delightful UX** | No tutorial: a ghost finger demonstrates a chain on load and after 6 s idle. Rising synth tick per tile (Web Audio, no assets), particle bursts, chord arpeggios, combo flames, haptics, confetti on a personal best. Results show a **miniature of your best chain** (e.g. `2★ 5 1 2 · +320`). Tight 0.36-tile hit radius + overshoot guard so fast diagonal swipes never grab the wrong tile. Mute toggle; honours `prefers-reduced-motion`. |
 | **Polish** | One fixed 6×6 grid scaled with CSS `min(vw, vh)`; no scrolling; pointer events (mouse + touch, `touch-action: none`); lightweight inline splash, heavy game code only in the expanded view. Original chain-link logo, no Reddit trademarks. |
-| **Reddit-y** | Daily Redis ZSET leaderboard with `u/username`, rank + "Top N%", streak flair titles (🌱 Lurker → 🏆 Karma Legend), one-tap **Copy result** and **Post as comment** share card. |
+| **Reddit-y** | Its own identity (an original number-chain game, not a game *about* Reddit). Plays as a community: the **Subreddit Daily Community Goal** pools every ranked run's cleared tiles into one shared bar (`r/sub · 927 / 1,500 tiles`), with auto-scaling milestones so a 20-member test sub and a 2M-member sub both feel close to the next goal. **Real subreddit user flair** for your streak (✨ Spark · 🔗 Linker · ⚡ Weaver · 🔥 Chain Master · 👑 Grandmaster), **Snoovatars** on the top 10, `u/username` daily leaderboard with rank + "Top N%", one-tap **Copy result** and **Post as comment** share card. |
 | **Fresh recurring content** | UTC-date deterministic seed (Puzzle #N), 7 rotating Daily Rules, a post auto-created every 00:00 UTC by the Devvit scheduler, plus unlimited unranked Practice with a **7-rule picker** (every rule playable today). |
 
 ### Spoiler-free share card
 
 ```
-Karma Chain #12 ⭐ Gold Rush
+SumChain #12 ⭐ Gold Rush
 🔥 2,340 pts · #4 · Top 3%
 ⛓️ Best chain 7 · ⚡ Combo 6 (×2.2)
 🟨🟧🟥🟥🟧🟨
@@ -74,6 +74,12 @@ One emoji per 10 s window (⬛ 0 · 🟦 <100 · 🟩 <250 · 🟨 <500 · 🟧 
 ### Anti-cheat: the server replays your run
 
 The client never sends a score. It sends the **move log** (`{ path, t }[]`). The server rebuilds the day's board from the date seed and **re-simulates every move** with the same engine, computing the score itself. Rejected if: a chain is invalid for the board, moves arrive faster than a human can drag them (gap < max(120 ms, 45 ms × chain length)), any move is later than duration + 1.5 s, or there are > 400 moves. Tile spawns come from a per-column hash stream (`tileAt(seed, col, k)`), so identical moves always produce identical boards. One ranked run per user per day (atomic first-write claim in Redis).
+
+### Community goal & Reddit-native hooks
+
+* **Community goal:** every accepted (server-replayed) ranked run adds its exact cleared-tile count to `sc:goal:{date}` with an atomic `incrBy`, once per player per day. Milestones run 200 → 500 → 1,500 → 5,000 → 15,000 → 50,000, then every next 50k (`src/shared/community.ts`). The bar sits under Play on the splash and at the foot of the results leaderboard.
+* **User flair:** on the first ranked run of the day the server calls `reddit.setUserFlair` with e.g. `🔗 Linker · 3d`. It's best effort: a flair failure (flair disabled, permissions) never fails the submit.
+* **Snoovatars:** fetched once per accepted run with `reddit.getSnoovatarUrl` and cached at `sc:avatar:{user}`, so reads never call Reddit. A deterministic colored initial is shown when there's no avatar or the image can't load.
 
 ### Board balance
 
@@ -107,7 +113,7 @@ npm run login            # devvit login (one-time)
 npm run deploy           # typecheck + tests + devvit upload
 npm run dev -- r/<your_test_subreddit>   # live playtest
 ```
-Then, in your test subreddit, open the mod menu → **Karma Chain: create today's post**. (Do not run `devvit publish` during the hackathon — judging uses the private test subreddit.)
+Then, in your test subreddit, open the mod menu → **SumChain: create today's post**. (Do not run `devvit publish` during the hackathon — judging uses the private test subreddit.)
 
 ## Tests
 

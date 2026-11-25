@@ -1,4 +1,4 @@
-/* Karma Chain — visual identity per GAME_DESIGN §7. Plain CSS, no framework. */
+/* SumChain — visual identity per GAME_DESIGN §7. Plain CSS, no framework. */
 :root {
   --bg: #0b1416;
   --panel: #13232a;
@@ -1335,4 +1335,104 @@ b {
 .rule-picker button span {
   font-size: 12px;
   font-weight: 800;
+}
+
+/* ---------- v1.4: subreddit daily community goal ---------- */
+.goal-bar {
+  width: min(100%, 320px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 1;
+}
+.goal-text {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.goal-where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.goal-text b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.goal-tier {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid #ffc93c55;
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.goal-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #ffffff12;
+  overflow: hidden;
+}
+.goal-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2) 55%, var(--gold));
+  box-shadow: 0 0 10px #ff7a3d99;
+  transition: width 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.goal-bar.compact {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 4px 0;
+  border-top: 1px solid var(--line);
+  gap: 3px;
+}
+.goal-bar.compact .goal-text {
+  font-size: 11px;
+}
+.goal-bar.compact .goal-track {
+  height: 6px;
+}
+
+/* ---------- v1.4: leaderboard avatars ---------- */
+.lb li {
+  grid-template-columns: 22px 20px 1fr auto;
+}
+.lb-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--panel-2);
+}
+.lb-avatar.initial {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+}
+/* Short portrait (≈320×480): give leaderboard rows the room the goal footer took. */
+@media (max-height: 560px) and (max-aspect-ratio: 5/4) {
+  .res-score b {
+    font-size: 32px;
+  }
+  .next {
+    display: none;
+  }
+  .goal-bar.compact {
+    margin-top: 3px;
+    padding-top: 4px;
+    gap: 2px;
+  }
+  .goal-bar.compact .goal-track {
+    height: 5px;
+  }
 }

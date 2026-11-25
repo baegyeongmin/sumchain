@@ -1,4 +1,4 @@
-// Karma Chain — deterministic game engine shared by client (play) and server (replay/anti-cheat).
+// SumChain — deterministic game engine shared by client (play) and server (replay/anti-cheat).
 // Pure functions, no DOM / Node APIs. See GAME_DESIGN.md §2-3.
 
 export const COLS = 6;
@@ -140,7 +140,7 @@ export const createGame = (seed: string, rule: Rule): GameState => {
   return s;
 };
 
-export const dailySeed = (dateKey: string): string => `karma-chain:${dateKey}`;
+export const dailySeed = (dateKey: string): string => `sumchain:${dateKey}`;
 export const createDailyGame = (dateKey: string): GameState => createGame(dailySeed(dateKey), ruleFor(dateKey));
 
 // ---------- rules ----------
@@ -322,7 +322,7 @@ export const shareText = (
   const pct = rank ? Math.max(1, Math.ceil((rank.rank / rank.total) * 100)) : null;
   const rankPart = rank ? ` · #${rank.rank} · Top ${pct}%` : '';
   return [
-    `Karma Chain #${dayNumber} ${s.rule.emoji} ${s.rule.name}`,
+    `SumChain #${dayNumber} ${s.rule.emoji} ${s.rule.name}`,
     `🔥 ${s.score.toLocaleString('en-US')} pts${rankPart}`,
     [`⛓️ Best chain ${s.bestChain}`, comboLabel(s.maxCombo) && `⚡ ${comboLabel(s.maxCombo)}`].filter(Boolean).join(' · '),
     shareWindows(s).map(windowEmoji).join(''),
@@ -331,10 +331,10 @@ export const shareText = (
 
 // ---------- flair ----------
 export const FLAIRS = [
-  { min: 30, title: 'Karma Legend', emoji: '🏆' },
-  { min: 14, title: 'Top Contributor', emoji: '💎' },
-  { min: 7, title: 'Power User', emoji: '⭐' },
-  { min: 3, title: 'Regular', emoji: '🔥' },
-  { min: 1, title: 'Lurker', emoji: '🌱' },
+  { min: 30, title: 'Grandmaster', emoji: '👑' },
+  { min: 14, title: 'Chain Master', emoji: '🔥' },
+  { min: 7, title: 'Weaver', emoji: '⚡' },
+  { min: 3, title: 'Linker', emoji: '🔗' },
+  { min: 1, title: 'Spark', emoji: '✨' },
 ] as const;
 export const flairFor = (streak: number) => FLAIRS.find((f) => streak >= f.min) ?? null;

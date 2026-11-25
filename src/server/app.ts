@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type {
   CommentResponse,
+  CommunityGoal,
   ErrorResponse,
   InitResponse,
   LeaderboardEntry,
@@ -13,11 +14,13 @@ import type {
 import {
   bestChain,
   dateKeyOf,
+  flairFor,
   dayNumberOf,
   replay,
   ruleFor,
   shareWindows,
 } from '../shared/engine';
+import { goalProgress } from '../shared/community';
 import type { Store } from './core/store';
 
 export type AppDeps = {
@@ -26,6 +29,10 @@ export type AppDeps = {
   getPostDateKey: () => Promise<string | null>;
   now: () => number;
   postComment?: (text: string) => Promise<{ url?: string }>;
+  // Reddit-native hooks (Devvit runtime only). Failures never fail a request.
+  getSubredditName?: () => Promise<string | null>;
+  setUserFlair?: (username: string, text: string) => Promise<void>;
+  getAvatarUrl?: (username: string) => Promise<string | undefined>;
 };
 
 type SavedResult = Pick<
@@ -34,9 +41,11 @@ type SavedResult = Pick<
 > & { best?: MyResult['best'] };
 const emptyStreak = (): Streak => ({ current: 0, best: 0, lastDate: null });
 const resultKey = (date: string, user: string): string =>
-  `kc:result:${date}:${user}`;
-const streakKey = (user: string): string => `kc:streak:${user}`;
-const lbKey = (date: string): string => `kc:lb:${date}`;
+  `sc:result:${date}:${user}`;
+const streakKey = (user: string): string => `sc:streak:${user}`;
+const lbKey = (date: string): string => `sc:lb:${date}`;
+const goalKey = (date: string): string => `sc:goal:${date}`;
+const avatarKey = (user: string): string => `sc:avatar:${user}`;
 export const isDateKey = (value: unknown): value is string =>
   typeof value === 'string' &&
   /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -69,12 +78,36 @@ export const createApp = (deps: AppDeps): Hono => {
       ? { ...saved, current: 0 }
       : saved;
   };
-  const topFor = async (date: string): Promise<LeaderboardEntry[]> =>
-    (await store.zRange(lbKey(date), 0, 9)).map((entry, i) => ({
-      rank: i + 1,
-      username: entry.member,
-      score: entry.score,
-    }));
+  const topFor = async (date: string): Promise<LeaderboardEntry[]> => {
+    const rows = await store.zRange(lbKey(date), 0, 9);
+    const avatars = await Promise.all(
+      rows.map((entry) => store.get(avatarKey(entry.member)))
+    );
+    return rows.map((entry, i) => {
+      const avatarUrl = avatars[i];
+      return {
+        rank: i + 1,
+        username: entry.member,
+        score: entry.score,
+        ...(avatarUrl ? { avatarUrl } : {}),
+      };
+    });
+  };
+  const goalFor = async (date: string): Promise<CommunityGoal> => {
+    const [raw, sub] = await Promise.all([
+      store.get(goalKey(date)),
+      deps.getSubredditName?.().catch(() => null) ?? null,
+    ]);
+    return { ...goalProgress(Number(raw ?? 0)), subredditName: sub ?? '' };
+  };
+  // Best effort: a Reddit API hiccup must never cost a player their ranked run.
+  const quietly = async (what: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (err) {
+      console.warn(`SumChain: ${what} failed`, err);
+    }
+  };
   const resultFor = async (
     date: string,
     user: string | null
@@ -105,7 +138,7 @@ export const createApp = (deps: AppDeps): Hono => {
   app.onError((err, c) => {
     if (err instanceof SyntaxError)
       return c.json(error('Invalid JSON body'), 400);
-    console.error('Karma Chain API error', err);
+    console.error('SumChain API error', err);
     return c.json(error('Something went wrong. Please try again.'), 500);
   });
   app.get('/api/init', async (c) => {
@@ -114,11 +147,12 @@ export const createApp = (deps: AppDeps): Hono => {
       deps.getUsername(),
       postDate(todayKey),
     ]);
-    const [played, streak, players, top] = await Promise.all([
+    const [played, streak, players, top, communityGoal] = await Promise.all([
       resultFor(dateKey, user),
       streakFor(user, todayKey),
       store.zCard(lbKey(dateKey)),
       topFor(dateKey),
+      goalFor(dateKey),
     ]);
     return c.json<InitResponse>({
       type: 'init',
@@ -133,6 +167,7 @@ export const createApp = (deps: AppDeps): Hono => {
       streak,
       players,
       top,
+      communityGoal,
     });
   });
   app.post('/api/submit', async (c) => {
@@ -148,6 +183,7 @@ export const createApp = (deps: AppDeps): Hono => {
     const key = resultKey(date, user);
     let raw = await store.get(key);
     let alreadyPlayed = raw !== undefined;
+    let claimed = false;
     if (raw === undefined) {
       const checked = replay(date, body.moves);
       if (!checked.ok) return c.json(error(checked.error), 400);
@@ -163,6 +199,18 @@ export const createApp = (deps: AppDeps): Hono => {
       // Atomic claim: simultaneous requests cannot replace the first accepted run.
       alreadyPlayed = !(await store.setIfAbsent(key, encoded));
       raw = alreadyPlayed ? await store.get(key) : encoded;
+      if (!alreadyPlayed) {
+        // Exactly once per accepted run: push the subreddit's community bar.
+        const tiles = s.clears.reduce((sum, clear) => sum + clear.len, 0);
+        await store.incrBy(goalKey(date), tiles);
+        claimed = true;
+        const { getAvatarUrl } = deps;
+        if (getAvatarUrl)
+          await quietly('avatar lookup', async () => {
+            const url = await getAvatarUrl(user);
+            if (url) await store.set(avatarKey(user), url);
+          });
+      }
     }
     if (!raw) throw new Error('Accepted result missing');
     const saved: SavedResult = JSON.parse(raw);
@@ -179,9 +227,16 @@ export const createApp = (deps: AppDeps): Hono => {
       };
       await store.set(streakKey(user), JSON.stringify(streak));
     }
-    const [result, top] = await Promise.all([
+    const flair = flairFor(streak.current);
+    const { setUserFlair } = deps;
+    if (claimed && flair && setUserFlair)
+      await quietly('user flair', () =>
+        setUserFlair(user, `${flair.emoji} ${flair.title} · ${streak.current}d`)
+      );
+    const [result, top, communityGoal] = await Promise.all([
       resultFor(date, user),
       topFor(date),
+      goalFor(date),
     ]);
     if (!result) throw new Error('Accepted result missing');
     return c.json<SubmitResponse>({
@@ -190,6 +245,7 @@ export const createApp = (deps: AppDeps): Hono => {
       streak,
       top,
       alreadyPlayed,
+      communityGoal,
     });
   });
   app.get('/api/leaderboard', async (c) => {
@@ -197,11 +253,12 @@ export const createApp = (deps: AppDeps): Hono => {
     const dateKey = c.req.query('date') ?? (await postDate(today));
     if (!isDateKey(dateKey)) return c.json(error('Invalid puzzle date'), 400);
     const user = await deps.getUsername();
-    const [players, top, position, score] = await Promise.all([
+    const [players, top, position, score, communityGoal] = await Promise.all([
       store.zCard(lbKey(dateKey)),
       topFor(dateKey),
       user ? store.zRank(lbKey(dateKey), user) : undefined,
       user ? store.zScore(lbKey(dateKey), user) : undefined,
+      goalFor(dateKey),
     ]);
     const me =
       user && position !== undefined && score !== undefined
@@ -213,6 +270,7 @@ export const createApp = (deps: AppDeps): Hono => {
       players,
       top,
       me,
+      communityGoal,
     });
   });
   app.post('/api/comment', async (c) => {
@@ -222,12 +280,12 @@ export const createApp = (deps: AppDeps): Hono => {
     if (
       !isObject(body) ||
       typeof body.text !== 'string' ||
-      !body.text.startsWith('Karma Chain #') ||
+      !body.text.startsWith('SumChain #') ||
       body.text.length > 500 ||
       !body.text.trim()
     )
       return c.json(
-        error('Expected a Karma Chain result of at most 500 characters'),
+        error('Expected a SumChain result of at most 500 characters'),
         400
       );
     if (!deps.postComment)
@@ -236,7 +294,7 @@ export const createApp = (deps: AppDeps): Hono => {
         ok: false,
         message: 'Comment posting is unavailable in local preview.',
       });
-    const key = `kc:comment:${dateKeyOf(deps.now())}:${user}`;
+    const key = `sc:comment:${dateKeyOf(deps.now())}:${user}`;
     if (!(await store.setIfAbsent(key, 'posted')))
       return c.json<CommentResponse>(
         {

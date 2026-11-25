@@ -1,5 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { InitResponse, LeaderboardEntry } from '../shared/api';
+import type { CommunityGoal, InitResponse, LeaderboardEntry } from '../shared/api';
+import { Avatar } from './avatar';
+import { GoalBar } from './goal';
 import { comboLabel, flairFor, msUntilNextPuzzle, shareText, type BestChain, type ClearEvent, type Rule } from '../shared/engine';
 import { fetchLeaderboard, postComment } from './api';
 import { fmt, fmtDur, reducedMotion, useCountUp, useNow } from './hooks';
@@ -39,15 +41,15 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
   const now = useNow(1000);
   const [posted, setPosted] = useState<'idle' | 'posting' | 'done'>('idle');
   const [copied, setCopied] = useState(false);
-  const [fresh, setFresh] = useState<{ top: LeaderboardEntry[]; players: number } | null>(null);
-  const board = fresh ?? { top: init.top, players: init.players };
+  const [fresh, setFresh] = useState<{ top: LeaderboardEntry[]; players: number; goal: CommunityGoal } | null>(null);
+  const board = fresh ?? { top: init.top, players: init.players, goal: init.communityGoal };
 
   // Keep the leaderboard fresh while the results screen is open.
   useEffect(() => {
     if (offline) return;
     const id = setInterval(() => {
       fetchLeaderboard().then(
-        (r) => setFresh({ top: r.top, players: r.players }),
+        (r) => setFresh({ top: r.top, players: r.players, goal: r.communityGoal }),
         () => undefined,
       );
     }, 30_000);
@@ -89,7 +91,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           {o.practice ? (
             <span className="badge-practice">PRACTICE</span>
           ) : (
-            <span className="res-title">Karma Chain #{o.dayNumber}</span>
+            <span className="res-title">SumChain #{o.dayNumber}</span>
           )}
           <span className="rule-badge" title={o.rule.description}>
             {o.rule.emoji} {o.rule.name}
@@ -142,7 +144,10 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           )}
           {!o.practice && init.streak.current > 0 && (
             <span className="stat-chip">
-              🔥 <b>{init.streak.current}</b>-day{flair ? ` · ${flair.emoji} ${flair.title}` : ' streak'}
+              🔥{' '}
+              <span>
+                <b>{init.streak.current}</b>-day{flair ? ` · ${flair.emoji} ${flair.title}` : ' streak'}
+              </span>
             </span>
           )}
         </div>
@@ -197,6 +202,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           Today's top 10 <span>{fmt(board.players)} played</span>
         </h2>
         <Leaderboard top={board.top} me={init.username} myRank={o.practice ? null : o.rank} myScore={o.score} />
+        <GoalBar goal={board.goal} compact />
       </section>
     </div>
   );
@@ -260,6 +266,7 @@ const Leaderboard = ({
       {top.map((e) => (
         <li key={e.username} className={e.username === me ? 'me' : ''}>
           <span className={`lb-rank${e.rank <= 3 ? ` podium p${e.rank}` : ''}`}>{e.rank}</span>
+          <Avatar username={e.username} url={e.avatarUrl} />
           <span className="lb-name">u/{e.username}</span>
           <span className="lb-score">{fmt(e.score)}</span>
         </li>
@@ -267,6 +274,7 @@ const Leaderboard = ({
       {!inTop && myRank && (
         <li className="me">
           <span className="lb-rank">{myRank.rank}</span>
+          <Avatar username={me} url={undefined} />
           <span className="lb-name">u/{me}</span>
           <span className="lb-score">{fmt(myScore)}</span>
         </li>

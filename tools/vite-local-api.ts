@@ -7,7 +7,7 @@ import { memoryStore } from '../src/server/core/store';
 export const localApi = (): Plugin => {
   const store = memoryStore();
   return {
-    name: 'karma-chain-local-api',
+    name: 'sumchain-local-api',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = new URL(req.url ?? '/', 'http://localhost');
@@ -29,7 +29,7 @@ export const localApi = (): Plugin => {
         }
         let cookieUser: string | undefined;
         try {
-          cookieUser = decodeURIComponent(cookies.get('kc_local_user') ?? '');
+          cookieUser = decodeURIComponent(cookies.get('sc_local_user') ?? '');
         } catch {
           /* Ignore malformed cookies. */
         }
@@ -42,14 +42,15 @@ export const localApi = (): Plugin => {
         const rawDate = url.searchParams.get('date') ?? page?.searchParams.get('date');
         const date = isDateKey(rawDate) ? rawDate : null;
         res.setHeader('Set-Cookie', [
-          `kc_local_user=${encodeURIComponent(username)}; Path=/; SameSite=Lax`,
-          'kc_local_date=; Path=/; Max-Age=0', // expire cookies left by older previews
+          `sc_local_user=${encodeURIComponent(username)}; Path=/; SameSite=Lax`,
+          'sc_local_date=; Path=/; Max-Age=0', // expire cookies left by older previews
         ]);
         const app = createApp({
           store,
           getUsername: async () => (username === 'anonymous' ? null : username),
           getPostDateKey: async () => date,
           now: Date.now,
+          getSubredditName: async () => 'sumchain_dev', // local preview stand-in
         });
         void getRequestListener(app.fetch)(req, res);
       });

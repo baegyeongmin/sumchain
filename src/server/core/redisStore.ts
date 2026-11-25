@@ -9,6 +9,7 @@ export const redisStore = (redis: typeof devvitRedis): Store => ({
   setIfAbsent: async (key, value) =>
     (await redis.set(key, value, { nx: true })) === 'OK',
   del: (key) => redis.del(key),
+  incrBy: (key, n) => redis.incrBy(key, n),
   zAdd: async (key, member) => {
     await redis.zAdd(key, member);
   },

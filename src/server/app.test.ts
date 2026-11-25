@@ -52,7 +52,7 @@ describe('concurrent writes and retry boundaries', () => {
       if (fail) throw new Error('Reddit unavailable');
       return { url: 'https://www.reddit.com/comments/example' };
     });
-    const body = { text: 'Karma Chain #1' };
+    const body = { text: 'SumChain #1' };
     expect((await post(app, '/api/comment', body)).status).toBe(500);
     fail = false;
     const responses = await Promise.all([

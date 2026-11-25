@@ -1,6 +1,6 @@
 {
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
-  "name": "karma-chain",
+  "name": "sumchain",
   "post": {
     "dir": "dist/client",
     "entrypoints": {
@@ -17,7 +17,7 @@
   "menu": {
     "items": [
       {
-        "label": "Karma Chain: create today's post",
+        "label": "SumChain: create today's post",
         "forUserType": "moderator",
         "location": "subreddit",
         "endpoint": "/internal/menu/create-post"

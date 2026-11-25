@@ -6,6 +6,7 @@ export type Store = {
   set: (key: string, value: string) => Promise<void>;
   setIfAbsent: (key: string, value: string) => Promise<boolean>;
   del: (key: string) => Promise<void>;
+  incrBy: (key: string, n: number) => Promise<number>; // atomic counter
   zAdd: (key: string, member: SortedMember) => Promise<void>;
   zScore: (key: string, member: string) => Promise<number | undefined>;
   zRank: (key: string, member: string) => Promise<number | undefined>;
@@ -36,6 +37,11 @@ export const memoryStore = (): Store => {
     },
     del: async (key) => {
       values.delete(key);
+    },
+    incrBy: async (key, n) => {
+      const next = Number(values.get(key) ?? 0) + n;
+      values.set(key, String(next));
+      return next;
     },
     zAdd: async (key, { member, score }) => {
       let set = sets.get(key);

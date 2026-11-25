@@ -3,12 +3,12 @@ import { lsGet, lsSet } from './platform';
 
 let ctx: AudioContext | null = null;
 let out: GainNode | null = null;
-let muted = lsGet('kc:muted') === '1';
+let muted = lsGet('sc:muted') === '1';
 
 export const isMuted = (): boolean => muted;
 export const setMuted = (m: boolean): void => {
   muted = m;
-  lsSet('kc:muted', m ? '1' : '0');
+  lsSet('sc:muted', m ? '1' : '0');
 };
 
 /** Call from a user gesture (pointerdown / click). */
