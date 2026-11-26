@@ -98,6 +98,8 @@ b {
   background: #22414b;
 }
 .btn-primary {
+  /* dark label: 7.20:1 on #ff7a3d, 5.42:1 on #ff4500 */
+  color: var(--bg);
   background: linear-gradient(180deg, var(--accent-2), var(--accent));
   box-shadow:
     0 6px 20px #ff450055,
@@ -121,6 +123,8 @@ b {
   margin-left: 8px;
 }
 .icon-btn {
+  display: inline-grid;
+  place-items: center;
   width: 36px;
   height: 36px;
   border-radius: 50%;
@@ -808,6 +812,7 @@ b {
 }
 .caption {
   height: 20px;
+  line-height: 20px;
   font-size: 14px;
   color: var(--muted);
   font-weight: 600;
@@ -920,11 +925,8 @@ b {
   font-weight: 900;
 }
 .rank-pill .top {
+  margin-left: 0.3em;
   color: var(--accent-2);
-}
-.rank-pill i {
-  font-style: normal;
-  color: var(--muted);
 }
 .rank-pill.muted {
   background: #ffffff08;
@@ -1171,7 +1173,7 @@ b {
 }
 .lb li.me .lb-rank:not(.podium) {
   background: var(--accent);
-  color: #fff;
+  color: var(--bg);
 }
 .lb-name {
   overflow: hidden;
@@ -1333,9 +1335,10 @@ b {
 .rule-picker button.on {
   background: var(--accent);
   border-color: var(--accent);
+  color: var(--bg);
   cursor: default;
 }
-.rule-picker button span {
+.rule-picker button .rp-name {
   font-size: 12px;
   font-weight: 800;
 }
@@ -1586,6 +1589,7 @@ b {
   letter-spacing: 0.1em;
 }
 .goal-stakes {
+  text-wrap: balance;
   font-size: 11px;
   color: var(--muted);
   text-align: center;
@@ -1679,7 +1683,7 @@ b {
   height: 18px;
   border-radius: 99px;
   border: 1px solid var(--line);
-  background: #ffffff1f;
+  background: #ffffff66; /* off track 3.72:1 vs --panel */
   cursor: pointer;
   transition: background 0.15s;
 }
@@ -1793,5 +1797,35 @@ b {
   }
   .splash:has(.btn-login):has(.btn-today) .goal-stakes {
     display: none;
+  }
+}
+
+/* ---------- v2.0.2: icons, a11y helpers, touch targets ---------- */
+.ico {
+  flex: none;
+  vertical-align: -0.125em;
+}
+.sp {
+  margin-left: 0.55em;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Tall screens have room for 44px targets; short iframes stay compact to keep zero scroll. */
+@media (min-height: 700px) {
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .btn-primary,
+  .res-actions .btn,
+  .res-actions .btn-primary {
+    min-height: 44px;
   }
 }

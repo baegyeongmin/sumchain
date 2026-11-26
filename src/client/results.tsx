@@ -5,6 +5,7 @@ import { GoalBar, TWISTS } from './goal';
 import { comboLabel, flairFor, msUntilNextPuzzle, shareText, type BestChain, type ClearEvent, type Rule } from '../shared/engine';
 import { fetchLeaderboard, pickTwist, postComment, setFlair } from './api';
 import { fmt, fmtDur, reducedMotion, useCountUp, useNow } from './hooks';
+import { BoltIcon, ChainIcon, CommentIcon, CopyIcon, FlameIcon, SwordsIcon, TargetIcon } from './icons';
 import { paceLevel, paceTier } from './pace';
 import { copyText, loginPrompt, openPost, share as shareSheet, showToast } from './platform';
 
@@ -84,7 +85,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
       const r = await postComment({});
       if (!r.ok) throw new Error(r.message ?? 'Could not post');
       setPosted('done');
-      showToast('Posted to the thread!');
+      showToast('Posted to the thread');
     } catch (e) {
       setPosted('idle');
       showToast(e instanceof Error ? e.message : 'Could not post');
@@ -101,7 +102,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
     try {
       const r = await setFlair({ optIn: want });
       setFlairPick(r.optIn);
-      if (r.applied) showToast('Streak flair is on!');
+      if (r.applied) showToast('Streak flair is on');
     } catch (e) {
       setFlairPick(!want);
       showToast(e instanceof Error ? e.message : "Couldn't update flair");
@@ -138,15 +139,14 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           <span>points</span>
         </div>
 
-        <div className="res-rank">
+        <div className="res-rank" role="status">
           {o.practice ? (
-            <span className="rank-pill muted">Practice · doesn't affect daily rank</span>
+            <span className="rank-pill muted">Practice: doesn't affect daily rank</span>
           ) : o.status === 'ranked' && o.rank ? (
             <span className="rank-pill">
               <b>#{o.rank.rank}</b> of {fmt(o.rank.total)}
               {o.rank.total > 1 && o.rank.rank < o.rank.total && (
                 <>
-                  <i>·</i>
                   <b className="top">Top {o.rank.percentile}%</b>
                 </>
               )}
@@ -176,19 +176,26 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
             <ChainPill best={o.best} />
           ) : (
             <span className="stat-chip">
-              ⛓️ Best chain <b>{o.bestChain}</b>
+              <ChainIcon /> Best chain <b>{o.bestChain}</b>
             </span>
           )}
           {combo && (
             <span className="stat-chip">
-              ⚡ <b>{combo}</b>
+              <BoltIcon /> <b>{combo}</b>
             </span>
           )}
           {!o.practice && init.streak.current > 0 && (
             <span className="stat-chip">
-              🔥{' '}
+              <FlameIcon />
               <span>
-                <b>{init.streak.current}</b>-day{flair ? ` · ${flair.emoji} ${flair.title}` : ' streak'}
+                <b>{init.streak.current}</b>-day
+                {flair ? (
+                  <span className="sp">
+                    {flair.emoji} {flair.title}
+                  </span>
+                ) : (
+                  ' streak'
+                )}
               </span>
             </span>
           )}
@@ -199,7 +206,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           {o.practice ? (
             <div className="act-row">
               <button className="btn-primary" onClick={onPractice}>
-                🎯 Practice again
+                <TargetIcon /> Practice again
               </button>
               {onBack && (
                 <button className="btn" onClick={onBack}>
@@ -212,28 +219,28 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
               <div className="act-row">
                 <button className="btn-primary" aria-label="Copy result" onClick={() => void copy()}>
                   {copied ? (
-                    '✓ Copied!'
+                    '✓ Copied'
                   ) : (
                     <>
-                      📋 <span className="lbl-long">Copy result</span>
+                      <CopyIcon /> <span className="lbl-long">Copy result</span>
                       <span className="lbl-short">Copy</span>
                     </>
                   )}
                 </button>
                 {ranked && init.loggedIn && (
                   <button className="btn" onClick={challenge}>
-                    ⚔️ Challenge
+                    <SwordsIcon /> Challenge
                   </button>
                 )}
                 {ranked && (
                   <button className="btn" aria-label="Post as comment" disabled={posted !== 'idle'} onClick={() => void comment()}>
                     {posted === 'done' ? (
-                      '✓ Posted!'
+                      '✓ Posted'
                     ) : posted === 'posting' ? (
                       'Posting…'
                     ) : (
                       <>
-                        💬 <span className="lbl-long">Comment</span>
+                        <CommentIcon /> <span className="lbl-long">Comment</span>
                         <span className="lbl-short">Post</span>
                       </>
                     )}
@@ -242,7 +249,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
               </div>
               <div className="sub-row">
                 <button className="btn btn-sub" onClick={onPractice}>
-                  🎯 Practice<span className="lbl-long"> · all 7 rules</span>
+                  <TargetIcon /> Practice<span className="lbl-long"> all 7 rules</span>
                 </button>
                 {ranked && init.loggedIn && (
                   <label className="switch">
@@ -257,11 +264,11 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
         {archive && !o.practice ? (
           <div className="archive">
             {ranked && !init.streakEligible && (
-              <span className="muted">Ranked on #{o.dayNumber}'s board · streaks count on today's post</span>
+              <span className="muted">Ranked on #{o.dayNumber}'s board. Streaks count on today's post.</span>
             )}
             {init.todayPostId && (
               <button className="btn btn-today" onClick={() => init.todayPostId && openPost(init.todayPostId)}>
-                🔥 Today's #{init.todayDayNumber} is live → Play
+                <FlameIcon /> Play today's #{init.todayDayNumber}
               </button>
             )}
           </div>
@@ -339,7 +346,9 @@ const Pace = ({ windows, seconds }: { windows: number[]; seconds: number }) => (
 // Miniature of the run's best chain: tiles in drag order + its points.
 const ChainPill = ({ best }: { best: BestChain }) => (
   <span className="chain-pill stat-chip" aria-label={`Best chain: ${best.tiles.map((t) => t.v).join(', ')} for ${best.points} points`}>
-    <span className="chain-label">⛓️ Best</span>
+    <span className="chain-label">
+      <ChainIcon /> Best
+    </span>
     {best.tiles.map((t, i) => (
       <i key={i} className={t.gold ? 'gold' : ''} style={t.gold ? undefined : { background: tileBg(t.v) }}>
         {t.v}
@@ -362,7 +371,7 @@ const Leaderboard = ({
   myRank: Outcome['rank'];
   myScore: number;
 }) => {
-  if (top.length === 0) return <p className="muted lb-empty">No ranked runs yet. Be the first!</p>;
+  if (top.length === 0) return <p className="muted lb-empty">No ranked runs yet. Be the first.</p>;
   const inTop = top.some((e) => e.username === me);
   return (
     <ol className="lb">

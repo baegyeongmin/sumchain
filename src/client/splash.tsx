@@ -8,6 +8,7 @@ import { fetchInit } from './api';
 import { Avatar } from './avatar';
 import { GoalBar, ModBadges } from './goal';
 import { fmt } from './hooks';
+import { FlameIcon, PlayIcon, PlayersIcon, SwordsIcon, TargetIcon } from './icons';
 import { Logo } from './logo';
 import { expandGame, loginPrompt, openPost } from './platform';
 
@@ -77,7 +78,10 @@ const Splash = () => {
         </h1>
       </div>
       <p className="splash-rule">
-        Puzzle #{day} · {rule.emoji} {rule.name}
+        Puzzle #{day}
+        <span className="sp">
+          {rule.emoji} {rule.name}
+        </span>
       </p>
       <p className="splash-desc">
         Drag tiles that add up to <b>{rule.target}</b>. {rule.durationMs / 1000} seconds.{' '}
@@ -86,18 +90,22 @@ const Splash = () => {
       {init && <ModBadges mods={init.mods} />}
       <MiniBoard dateKey={init?.dateKey ?? (offline ? today : null)} mods={init?.mods ?? NO_MODS} />
       <div className="splash-stats">
-        <span>👥 {init && init.players > 0 ? `${fmt(init.players)} played` : 'Be the first!'}</span>
-        {init && init.streak.current > 0 && <span>🔥 {init.streak.current}-day streak</span>}
+        <span>
+          <PlayersIcon /> {init && init.players > 0 ? `${fmt(init.players)} played` : 'Be the first'}
+        </span>
+        {init && init.streak.current > 0 && <span>
+            <FlameIcon /> {init.streak.current}-day streak
+          </span>}
       </div>
       {rival && (
         <p className="splash-rival">
           {rival.source === 'challenge' ? (
             <>
-              ⚔️ <b>u/{rival.username}</b> challenged you to beat <b>{fmt(rival.score)}</b>!
+              <SwordsIcon /> <b>u/{rival.username}</b> challenged you to beat <b>{fmt(rival.score)}</b>
             </>
           ) : (
             <>
-              Score to beat: <Avatar username={rival.username} url={rival.avatarUrl} /> <b>u/{rival.username}</b> · <b>{fmt(rival.score)}</b>
+              Score to beat: <Avatar username={rival.username} url={rival.avatarUrl} /> <b>u/{rival.username}</b> <b className="sp">{fmt(rival.score)}</b>
             </>
           )}
         </p>
@@ -105,7 +113,10 @@ const Splash = () => {
       {played ? (
         <>
           <p className="splash-played">
-            You scored <b>{fmt(played.score)}</b> · #{played.rank} of {fmt(played.total)}
+            You scored <b>{fmt(played.score)}</b>
+            <span className="sp">
+              #{played.rank} of {fmt(played.total)}
+            </span>
           </p>
           <button className="btn-primary" onClick={(e) => expandGame(e.nativeEvent)}>
             View results
@@ -113,14 +124,14 @@ const Splash = () => {
         </>
       ) : init?.forfeited ? (
         <>
-          <p className="splash-played muted">You left this ranked run early · practice is open</p>
+          <p className="splash-played muted">You left this ranked run early. Practice is open.</p>
           <button className="btn-primary" onClick={(e) => expandGame(e.nativeEvent)}>
-            🎯 Practice
+            <TargetIcon /> Practice
           </button>
         </>
       ) : (
         <button className="btn-primary btn-play" onClick={(e) => expandGame(e.nativeEvent)}>
-          ▶ Play
+          <PlayIcon /> Play
         </button>
       )}
       {init && !init.loggedIn && (
@@ -130,7 +141,7 @@ const Splash = () => {
       )}
       {todayPost && init && (
         <button className="btn btn-today" onClick={() => openPost(todayPost)}>
-          🔥 Today's #{init.todayDayNumber} is live → Play
+          <FlameIcon /> Play today's #{init.todayDayNumber}
         </button>
       )}
       {init && <GoalBar goal={init.communityGoal} />}

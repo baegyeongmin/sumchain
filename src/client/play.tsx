@@ -16,8 +16,9 @@ import {
   type GameState,
   type RuleId,
 } from '../shared/engine';
-import { ModBadges, TWISTS } from './goal';
+import { BonusIcon, ModBadges, TWISTS } from './goal';
 import { fmt, reducedMotion, useCountUp } from './hooks';
+import { ChainIcon, FlameIcon, GhostIcon, SoundOffIcon, SoundOnIcon } from './icons';
 import { rivalAt } from './pace';
 import { showToast } from './platform';
 import * as sfx from './sfx';
@@ -230,14 +231,14 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
       if (!prevIds.has(t.id)) d[t.id] = [spawned[colOf(i)] ?? 1, 0];
     });
     setDrops(d);
-    if (next.refreshes > g.refreshes) showToast('No chains left: fresh board!');
+    if (next.refreshes > g.refreshes) showToast('No chains left: fresh board');
 
     const cx = p.reduce((a, i) => a + colOf(i) + 0.5, 0) / p.length;
     const cy = p.reduce((a, i) => a + rowOf(i) + 0.5, 0) / p.length;
     const born: Fx[] = p.map((cell) => ({ id: ++fxSeq, kind: 'pop', cell, v: g.cells[cell]?.v ?? 0, gold: !!g.cells[cell]?.gold }));
     const sub = [ev.golds ? `⭐×${2 ** ev.golds}` : '', ev.combo ? `combo ×${(1 + 0.2 * ev.combo).toFixed(1)}` : '']
       .filter(Boolean)
-      .join(' · ');
+      .join(' ');
     born.push({ id: ++fxSeq, kind: 'pts', x: cx, y: cy, text: `+${fmt(ev.points)}`, sub });
     setFx((f) => [...f, ...born]);
     const ids = new Set(born.map((b) => b.id));
@@ -319,7 +320,7 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
       <header className="hud">
         <div className="hud-left">
           <div className="rule-chip" title={rule.description}>
-            <span>{rule.emoji}</span> {rule.name}
+            <span aria-hidden="true">{rule.emoji}</span> {rule.name}
           </div>
           <div className="tag">
             {tag}
@@ -341,7 +342,7 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
               setMutedState(!muted);
             }}
           >
-            {muted ? '🔇' : '🔊'}
+            {muted ? <SoundOffIcon /> : <SoundOnIcon />}
           </button>
         </div>
       </header>
@@ -354,19 +355,24 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
                 key={r.id}
                 role="radio"
                 aria-checked={r.id === rule.id}
+                aria-label={r.name}
                 className={r.id === rule.id ? 'on' : ''}
                 title={`${r.name}: ${r.description}`}
                 onClick={() => r.id !== rule.id && onPickRule(r.id)}
               >
-                {r.emoji}
-                {r.id === rule.id && <span>{SHORT[r.id]}</span>}
+                <span aria-hidden="true">{r.emoji}</span>
+                {r.id === rule.id && <span className="rp-name">{SHORT[r.id]}</span>}
               </button>
             ))}
           </div>
         ) : last ? (
           <div key={game.clears.length} className={`combo ${hot ? 'hot' : ''}`} style={{ animationDuration: `${win}ms` }}>
             <span className="combo-label">
-              {hot && <span className="flames">🔥</span>}
+              {hot && (
+                <span className="flames">
+                  <FlameIcon />
+                </span>
+              )}
               {last.combo ? `COMBO ${last.combo}` : 'NICE!'} <em>next ×{(1 + 0.2 * Math.min(last.combo + 1, 10)).toFixed(1)}</em>
             </span>
             <span className="combo-bar">
@@ -377,15 +383,21 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
           <ModBadges mods={mods} compact />
         ) : (
           <div className="goal">
-            Target <b>{target}</b> · chains of 2+ tiles
+            Target <b>{target}</b> with 2+ tiles
           </div>
         )}
       </div>
 
       <div className="board-wrap">
+        <p id="board-help" className="sr-only">
+          Drag across touching tiles whose numbers add up to {target}.
+        </p>
         <div
           ref={boardRef}
           className="board"
+          role="group"
+          aria-label="Game board"
+          aria-describedby="board-help"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
@@ -461,7 +473,7 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
           {phase === 'ready' && notice && <div className="notice">{notice}</div>}
 
           {phase === 'over' && (
-            <div className="times-up">
+            <div className="times-up" role="status">
               <b>Time!</b>
               <span>{fmt(game.score)} pts</span>
             </div>
@@ -479,7 +491,9 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
         ) : phase === 'ready' ? (
           'Touch the board to start'
         ) : (
-          'Longer chains score way more ⛓️'
+          <>
+            Longer chains score way more <ChainIcon />
+          </>
         )}
       </div>
     </div>
@@ -524,7 +538,7 @@ const Timer = ({ t0, durationMs, onEnd }: { t0: number | null; durationMs: numbe
   const secs = Math.ceil(left / 1000);
   const C = 2 * Math.PI * 21;
   return (
-    <div className={`timer${secs <= 10 && t0 !== null ? ' urgent' : ''}`} aria-label={`${secs} seconds left`}>
+    <div className={`timer${secs <= 10 && t0 !== null ? ' urgent' : ''}`} role="timer" aria-label={`${secs} seconds left`}>
       <svg viewBox="0 0 50 50">
         <circle className="timer-bg" cx="25" cy="25" r="21" />
         <circle
@@ -541,7 +555,7 @@ const Timer = ({ t0, durationMs, onEnd }: { t0: number | null; durationMs: numbe
   );
 };
 
-// 👻 live race against the rival's interpolated score at the same elapsed time.
+// Ghost: live race against the rival's interpolated score at the same elapsed time.
 const GhostBar = ({ rival, t0, score }: { rival: Rival; t0: number; score: number }) => {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
@@ -551,7 +565,7 @@ const GhostBar = ({ rival, t0, score }: { rival: Rival; t0: number; score: numbe
   const diff = score - rivalAt(rival.windows, elapsed);
   return (
     <span className={`ghost-bar ${diff >= 0 ? 'ahead' : 'behind'}`}>
-      👻 vs u/{rival.username} · <b>{diff >= 0 ? `+${fmt(diff)} ahead` : `−${fmt(-diff)} behind`}</b>
+      <GhostIcon /> vs u/{rival.username} <b className="sp">{diff >= 0 ? `+${fmt(diff)} ahead` : `−${fmt(-diff)} behind`}</b>
     </span>
   );
 };
@@ -562,7 +576,7 @@ const ModIcons = ({ mods }: { mods: BoardMods }) => {
   if (!title) return null;
   return (
     <span className="mod-icons" title={title}>
-      {bonus?.emoji}
+      {bonus && <BonusIcon id={bonus.id} />}
       {mods.twist && '👑'}
     </span>
   );

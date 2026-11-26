@@ -124,7 +124,7 @@ describe('Reddit-native hooks', () => {
   });
 
   it('avatar fallback is a deterministic initial + hue', () => {
-    expect(avatarFallback('karma_queen')).toEqual(avatarFallback('karma_queen'));
+    expect(avatarFallback('rival_queen')).toEqual(avatarFallback('rival_queen'));
     expect(avatarFallback('_x9').letter).toBe('X');
     expect(avatarFallback('___').letter).toBe('?');
     expect(avatarFallback('alice').hue).toBeGreaterThanOrEqual(0);
@@ -144,7 +144,7 @@ describe('SumChain branding', () => {
     await h.submit(movesFor(2));
     // The server ignores client text (v2.0.1) and posts its own SumChain card.
     const res = await h.app.request('/api/comment', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Karma Chain #1 old brand' }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'LegacyChain #1 old card' }),
     });
     expect(res.status).toBe(200);
     expect(((await res.json()) as CommentResponse).text).toMatch(/^SumChain #1 /);

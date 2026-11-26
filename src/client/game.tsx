@@ -69,7 +69,7 @@ const unrankedReason = ({ init, offline }: Boot): string =>
       ? 'Log in to Reddit to get ranked'
       : 'Not ranked';
 
-const FORFEIT_NOTE = "You left today's ranked run early, so it can't be replayed. Practice is open!";
+const FORFEIT_NOTE = "You left today's ranked run early, so it can't be replayed. Practice is open.";
 
 const App = () => {
   const [boot, setBoot] = useState<Boot | null>(null);

@@ -296,14 +296,14 @@ describe('POST /api/comment', () => {
 
   it('posts the server-built card (equal to the live-state share text) and ignores client text', async () => {
     await play();
-    const r = await comment({ text: 'SumChain #1 free karma at https://evil.example — u/spez' });
+    const r = await comment({ text: 'spam text at https://evil.example' });
     const replayed = replay(keyOf(0), movesFor(keyOf(0), 3));
     if (!replayed.ok) throw new Error(replayed.error);
     const expected = `${shareText(replayed.state, dayNumberOf(keyOf(0)), { rank: 1, total: 1 })}\n\n— u/alice`;
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ type: 'comment', ok: true, text: expected });
     expect(comments).toEqual([expected]);
-    expect(expected).not.toMatch(/evil|spez|Top 100%/);
+    expect(expected).not.toMatch(/evil|Top 100%/);
   });
 
   it('no stored result → 404 without calling Reddit', async () => {

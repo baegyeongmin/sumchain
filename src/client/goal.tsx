@@ -1,6 +1,10 @@
 import type { BoardMods, CommunityGoal, TwistId } from '../shared/api';
-import { bonusInfo, nextBonus } from '../shared/community';
+import { bonusInfo, nextBonus, type BonusId } from '../shared/community';
 import { fmt } from './hooks';
+import { FlameIcon, SparkIcon } from './icons';
+
+/** Chrome icon for a community bonus (the emoji stays in shared data for text contexts). */
+export const BonusIcon = ({ id }: { id: BonusId }) => (id === 'super' ? <FlameIcon /> : id === 'gold' ? <SparkIcon /> : null);
 
 // Subreddit Daily Community Goal bar (splash + results). Light: no engine import.
 export const GoalBar = ({ goal, compact = false }: { goal: CommunityGoal; compact?: boolean }) => {
@@ -18,7 +22,7 @@ export const GoalBar = ({ goal, compact = false }: { goal: CommunityGoal; compac
     >
       <div className="goal-text">
         <span className="goal-where">
-          {compact ? 'Community goal' : where} · <b>{fmt(goal.cleared)}</b> / {fmt(goal.target)} tiles
+          {compact ? 'Community goal' : where}: <b>{fmt(goal.cleared)}</b> / {fmt(goal.target)} tiles
         </span>
         <span className="goal-tier">Goal {goal.tier + 1}</span>
       </div>
@@ -28,10 +32,12 @@ export const GoalBar = ({ goal, compact = false }: { goal: CommunityGoal; compac
       <div className="goal-stakes">
         {next ? (
           <>
-            Reach <b>{fmt(next.at)}</b> tiles → unlock tomorrow's {next.emoji} {next.name}!
+            <b>{fmt(next.at)}</b> tiles unlocks tomorrow's <BonusIcon id={next.id} /> {next.name}
           </>
         ) : (
-          "✨ Tomorrow's bonus unlocked!"
+          <>
+            <SparkIcon /> Tomorrow's bonus is unlocked
+          </>
         )}
       </div>
     </div>
@@ -51,7 +57,7 @@ export const ModBadges = ({ mods, compact = false }: { mods: BoardMods; compact?
     <div className="mods">
       {bonus && (
         <span className="mod-pill bonus" title={bonus.detail}>
-          {bonus.emoji} {bonus.name}
+          <BonusIcon id={bonus.id} /> {bonus.name}
         </span>
       )}
       {mods.twist && (

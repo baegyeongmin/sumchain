@@ -16,11 +16,11 @@ export const goalProgress = (cleared: number): GoalProgress => {
 // v2.0 real stakes: today's total unlocks a bonus on TOMORROW's board (PM-locked contract).
 export type BonusId = 'none' | 'gold' | 'super';
 export const BONUSES = [
-  { id: 'super', at: 5000, emoji: '🔥', name: 'Supercharged Board', detail: '+25% gold tiles · 3.0s combo window' },
-  { id: 'gold', at: 500, emoji: '✨', name: 'Community Gold Boost', detail: '+15% gold tiles' },
+  { id: 'super', at: 5000, emoji: '🔥', name: 'Gold + Combo Boost', detail: '+25% gold tiles, 3 s combo window' },
+  { id: 'gold', at: 500, emoji: '✨', name: 'Gold Boost', detail: '+15% gold tiles' },
 ] as const;
 
 export const bonusFor = (cleared: number): BonusId => BONUSES.find((b) => cleared >= b.at)?.id ?? 'none';
 export const bonusInfo = (id: BonusId) => BONUSES.find((b) => b.id === id) ?? null;
-/** Next bonus still to unlock today, for "Reach 500 tiles → unlock tomorrow's ✨ Gold Boost!". */
+/** Next bonus still to unlock today, for "Reach 500 tiles to unlock tomorrow's ✨ Gold Boost". */
 export const nextBonus = (cleared: number) => [...BONUSES].reverse().find((b) => cleared < b.at) ?? null;

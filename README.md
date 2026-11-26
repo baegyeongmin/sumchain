@@ -1,21 +1,21 @@
-# ⛓️ SumChain
+# SumChain
 
-> **Drag a chain of tiles that adds up to today's number. 60 seconds. Same board for all of Reddit.**
+> Drag a chain of tiles that adds up to today's number. 60 seconds. Same board for everyone on Reddit.
 
-SumChain is a daily puzzle-score-attack built on **Reddit Developer Platform (Devvit Web)** as an Interactive Post for *Reddit's Game of the Day Hackathon 2026*.
-Everyone gets the **same deterministic board** every UTC day, plays **one ranked 60-second run**, and competes on a **community leaderboard** — then brags with a **spoiler-free emoji card**.
+SumChain is a daily number puzzle built on Reddit's Developer Platform (Devvit Web) as an Interactive Post, for Reddit's Game of the Day Hackathon 2026.
+Everyone gets the same board each UTC day and one ranked 60-second run. You land on a shared leaderboard and can post a spoiler-free emoji card.
 
 ## How to play (5-second rules)
 
 1. Press **Play**. The timer (60 s) starts on your **first touch**, not on load.
 2. **Drag through adjacent tiles** (diagonals allowed unless the daily rule says otherwise). The sum bubble turns **green** when you hit today's target (usually 10).
-3. **Release** on the target sum with ≥ 2 tiles → tiles clear, new ones fall in. Wrong sum → soft shake, no penalty besides lost time.
+3. **Release** on the target sum with 2 or more tiles and they clear while new ones fall in. A wrong sum gives a soft shake and costs nothing but time.
 4. Drag back onto the previous tile to un-select it. No tile is used twice in one chain. Once the sum overshoots the target, the chain won't grow any further; just slide back one tile.
-5. Long chains of small numbers win: `points = 10 × len² × 2^(⭐ in chain) × (1 + 0.2 × combo) × rule multiplier`. Clear again within 2.5 s to build a combo (cap ×10 → ×3.0).
+5. Long chains of small numbers win: `points = 10 × len² × 2^(⭐ in chain) × (1 + 0.2 × combo) × rule multiplier`. Clear again within 2.5 s to build a combo (the combo caps at 10, which is ×3.0).
 
 ### Daily Rules (rotating, never the same two days in a row)
 
-> 🧑‍⚖️ **Judges: try all 7 rules right now.** Finish (or open) today's run → **🎯 Practice · all 7 rules** → tap any rule emoji in the picker above the board before your first touch. Practice is never ranked; the daily run stays locked to today's UTC rule.
+> **Want to try all 7 rules now?** Finish (or open) today's run, hit **Practice**, and tap any rule in the picker above the board before your first touch. Practice is never ranked. The daily run stays on today's UTC rule.
 
 | Rule | Effect |
 |---|---|
@@ -27,23 +27,29 @@ Everyone gets the **same deterministic board** every UTC day, plays **one ranked
 | 🍀 Lucky Seven | target 7 |
 | 🐟 Small Fry | tiles 1–5 only |
 
-## What's new in v2.0
+## What's new
 
-- **Every post stays alive:** archive posts rank on their own date (leaderboard, goal, comment); a `🔥 Today's #M is live → Play` bridge jumps to today's post. Streak and flair only count a run that started on its post's own date (a run started at 23:59 still counts when it lands after midnight).
-- **No free mulligans:** the first touch claims `POST /api/start`; a reload without submitting forfeits the ranked run. Backgrounded runs submit honestly with `keepalive`.
-- **Real stakes:** 500+ community tiles today → tomorrow's board gets ✨ +15% gold; 5,000+ → 🔥 +25% gold and a 3.0 s combo window. Today's #1 picks tomorrow's 👑 twist. Mods are frozen per date so client and server replay identically.
-- **Rivals:** ⚔️ Challenge links (`showShareSheet`) and a live 👻 ghost pace bar vs the challenger or today's #1; the daily post opens with a 🏆 recap of yesterday's champion.
-- **Consent first:** streak flair is opt-in; posted comments end with `— u/<you>`.
-- **Honest comment cards (v2.0.1):** the server builds the posted card from your stored, replayed result. The client can't put its own text in it.
+### v2.0.2: de-slop and accessibility
 
-## Why it fits the judging criteria
+Cleanup pass. The chrome emoji on the buttons and HUD are now small SVG icons that look the same on every device. Primary buttons and a few badges got darker text to pass WCAG AA contrast. The mute button and result buttons get bigger tap targets on tall screens. The board, timer and rank result now have proper labels for screen readers. Bonus names are plainer: **Gold + Combo Boost** and **Gold Boost**. Dropped the leftover template notes from the repo.
 
-| Pillar | What SumChain does |
-|---|---|
-| **Delightful UX** | No tutorial: a ghost finger demonstrates a chain on load and after 6 s idle. Rising synth tick per tile (Web Audio, no assets), particle bursts, chord arpeggios, combo flames, haptics, confetti on a personal best. Results show a **miniature of your best chain** (e.g. `2★ 5 1 2 · +320`). Tight 0.36-tile hit radius + overshoot guard so fast diagonal swipes never grab the wrong tile. Mute toggle; honours `prefers-reduced-motion`. |
-| **Polish** | One fixed 6×6 grid scaled with CSS `min(vw, vh)`; no scrolling; pointer events (mouse + touch, `touch-action: none`); lightweight inline splash, heavy game code only in the expanded view. Original chain-link logo, no Reddit trademarks. |
-| **Reddit-y** | Its own identity (an original number-chain game, not a game *about* Reddit). Plays as a community: the **Subreddit Daily Community Goal** pools every ranked run's cleared tiles into one shared bar (`r/sub · 927 / 1,500 tiles`), with auto-scaling milestones so a 20-member test sub and a 2M-member sub both feel close to the next goal. Opt-in **real subreddit user flair** for your streak (✨ Spark · 🔗 Linker · ⚡ Weaver · 🔥 Chain Master · 👑 Grandmaster), **Snoovatars** on the top 10, `u/username` daily leaderboard with rank + "Top N%", one-tap **Copy result** and **Post as comment** share card. |
-| **Fresh recurring content** | UTC-date deterministic seed (Puzzle #N), 7 rotating Daily Rules, a post auto-created every 00:00 UTC by the Devvit scheduler, plus unlimited unranked Practice with a **7-rule picker** (every rule playable today). |
+### v2.0
+
+- Archive posts rank on their own date, with their own leaderboard, goal and comment. A "Today's #M is live" banner jumps to the current post.
+- Streak and flair only count a run that *started* on its post's date, so a run begun at 23:59 still counts if it lands after midnight.
+- The first touch claims `POST /api/start`. Reload without submitting and the ranked run is gone. Runs sent from a background tab still submit, using `keepalive`.
+- Community stakes: 500+ tiles cleared today gives tomorrow's board +15% gold. 5,000+ gives +25% gold and a 3 s combo window. Today's #1 picks tomorrow's twist. Mods are frozen per date, so client and server replay the same board.
+- Rivals: share a Challenge link, and race a ghost pace bar against the challenger or today's #1. The daily post opens with a recap of yesterday's champion.
+- Streak flair is opt-in. Posted comments end with `u/<you>`.
+- v2.0.1: the server builds the posted comment card from your stored, replayed result. The client can't put its own text in it.
+
+## What makes it fun, and fair
+
+Everyone plays the same board, so "I got 2,340" actually means something. You can swap notes on a tricky layout and nobody got a luckier draw. A run is one minute. Long chains of small numbers pay off far more than quick short ones, so each drag is a small gamble: reach for six tiles or bank a safe three.
+
+There's no tutorial. A ghost finger shows one chain when the board loads, and again after a few idle seconds. Each tile you add plays a slightly higher synth tick (Web Audio, no sound files). After the run you see a miniature of your best chain, like `2★ 5 1 2 · +320`, plus a pace strip that matches the emoji card you can paste.
+
+The server doesn't trust the client. It gets your move log, rebuilds the day's board from the date seed and replays every move to compute the score itself. See the anti-cheat section below for what gets rejected. The subreddit also shares one daily goal bar that fills as people clear tiles, and a rotating set of 7 rules keeps the board from going stale. A scheduled post goes up every 00:00 UTC.
 
 ### Spoiler-free share card
 
@@ -81,13 +87,13 @@ The client never sends a score. It sends the **move log** (`{ path, t }[]`). The
 
 ### Community goal & Reddit-native hooks
 
-* **Community goal:** every accepted (server-replayed) ranked run adds its exact cleared-tile count to `sc:goal:{date}` with an atomic `incrBy`, once per player per day. Milestones run 200 → 500 → 1,500 → 5,000 → 15,000 → 50,000, then every next 50k (`src/shared/community.ts`). The bar sits under Play on the splash and at the foot of the results leaderboard.
+* **Community goal:** every accepted (server-replayed) ranked run adds its exact cleared-tile count to `sc:goal:{date}` with an atomic `incrBy`, once per player per day. Milestones run 200, 500, 1,500, 5,000, 15,000, 50,000, then every next 50k (`src/shared/community.ts`). The bar sits under Play on the splash and at the foot of the results leaderboard.
 * **User flair (opt-in, default off):** once you turn on *Wear streak as flair*, each streak-eligible ranked run calls `reddit.setUserFlair` with e.g. `🔗 Linker · 3d`. It's best effort: a flair failure (flair disabled, permissions) never fails the submit.
 * **Snoovatars:** fetched once per accepted run with `reddit.getSnoovatarUrl` and cached at `sc:avatar:{user}`, so reads never call Reddit. A deterministic colored initial is shown when there's no avatar or the image can't load.
 
 ### Board balance
 
-Tile values never exceed `target − 1` (so Lucky Seven never spawns un-clearable 7–9s). Anti-clog is **proportional to the target**: when the remaining board's average exceeds `min(target × 0.55, 5.5)`, refills draw only `1 … max(3, ⌊target × 0.4⌋)` (Ten: >5.5 → 1–4 · Seven: >3.85 → 1–3 · Fifteen: >5.5 → 1–6). Both rules are deterministic functions of the board, so the server replay stays exact.
+Tile values never exceed `target − 1` (so Lucky Seven never spawns un-clearable 7–9s). Anti-clog is **proportional to the target**: when the remaining board's average exceeds `min(target × 0.55, 5.5)`, refills draw only `1 … max(3, ⌊target × 0.4⌋)` (Ten: above 5.5 draws 1–4. Seven: above 3.85 draws 1–3. Fifteen: above 5.5 draws 1–6). Both rules are deterministic functions of the board, so the server replay stays exact.
 
 Greedy-bot simulation, average chain length over moves 40–60 (30 boards per rule): Classic 4.19 · Gold Rush 4.18 · Fifteen 4.70 · Straight Lines 4.05 · Blitz 4.20 · **Lucky Seven 3.52 (was 2.53)** · Small Fry 3.63. The 5.5 cap matters: tiles top out at 9, so an uncapped Fifteen threshold (8.25) never fires, and late chains drop to 3.60.
 
@@ -105,7 +111,7 @@ Quality gates:
 ```bash
 npm run typecheck        # tsc --build
 npm test                 # vitest: engine, extra engine properties, API
-npm run build            # vite → dist/client + dist/server/index.cjs
+npm run build            # vite build: dist/client + dist/server/index.cjs
 npm run verify           # all three
 node scripts/smoke.mjs   # boots the local preview and checks /splash.html, /game.html, /api/init
 ```
@@ -117,7 +123,7 @@ npm run login            # devvit login (one-time)
 npm run deploy           # typecheck + tests + devvit upload
 npm run dev -- r/<your_test_subreddit>   # live playtest
 ```
-Then, in your test subreddit, open the mod menu → **SumChain: create today's post**. (Do not run `devvit publish` during the hackathon — judging uses the private test subreddit.)
+Then, in your test subreddit, open the mod menu and pick **SumChain: create today's post**. (Don't run `devvit publish` during the hackathon. Judging uses the private test subreddit.)
 
 ## Tests
 
@@ -132,6 +138,6 @@ Then, in your test subreddit, open the mod menu → **SumChain: create today's p
 
 ## Tech
 
-React 19 · plain CSS · Vite · Hono · Devvit Web 0.15 · Redis · Web Audio API (all sounds synthesized, zero external assets, zero API keys).
+React 19, plain CSS, Vite, Hono, Devvit Web 0.15, Redis and the Web Audio API. All sounds are synthesized: no external assets, no API keys.
 
 License: BSD-3-Clause.
