@@ -74,6 +74,8 @@ export const localApi = (): Plugin => {
           getSubredditName: async () => 'sumchain_dev', // local preview stand-in
           getTodayPostId: async () => 't3_localtoday', // shows the archive bridge locally
           getAvatarUrl: async (name) => (name.startsWith('snoo_') ? fakeAvatar(name) : undefined),
+          // Local stand-in for a subreddit with user flair enabled; ?flair=off previews the disabled case.
+          ...(param('flair') === 'off' ? {} : { setUserFlair: async () => {} }),
         });
         void getRequestListener(app.fetch)(req, res);
       });
