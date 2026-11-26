@@ -9,6 +9,7 @@ import { getRequestListener } from '@hono/node-server';
 import type { UiResponse } from '@devvit/web/shared';
 import { dateKeyOf, dayNumberOf, ruleFor } from '../shared/engine';
 import { createApp, recapText } from './app';
+import { createDailyPost as createDailyPostWith } from './dailyPost';
 import { redisStore } from './core/redisStore';
 
 const store = redisStore(redis);
@@ -68,38 +69,25 @@ const createDailyPostWithRecap = async (): Promise<string> => {
   return id;
 };
 
-const createDailyPost = async (): Promise<string> => {
-  const dateKey = dateKeyOf(Date.now());
-  const key = `sc:dailyPost:${dateKey}`;
-  const existing = await redis.get(key);
-  if (existing) return existing;
-  const lock = `${key}:creating`;
-  if (
-    (await redis.set(lock, '1', {
-      nx: true,
-      expiration: new Date(Date.now() + 120_000),
-    })) !== 'OK'
-  ) {
-    const created = await redis.get(key);
-    if (created) return created;
-    throw new Error('Today’s post is being created; retry shortly');
-  }
-  try {
-    const duplicate = await redis.get(key);
-    if (duplicate) return duplicate;
-    const rule = ruleFor(dateKey);
-    const post = await reddit.submitCustomPost({
-      title: `SumChain #${dayNumberOf(dateKey)} — ${rule.emoji} ${rule.name} | Can you beat today's board?`,
-      entry: 'default',
-      postData: { dateKey },
-    });
-    await redis.set(key, post.id);
-    await redis.set(`sc:postDate:${post.id}`, dateKey);
-    return post.id;
-  } finally {
-    await redis.del(lock);
-  }
-};
+// Shared by menu, install and scheduler: a deleted/removed post for today is recreated.
+const createDailyPost = (): Promise<string> =>
+  createDailyPostWith({
+    redis,
+    getPost: async (id) => {
+      if (!isPostId(id)) throw new Error(`Not a post id: ${id}`);
+      return reddit.getPostById(id);
+    },
+    submitPost: async (dateKey) => {
+      const rule = ruleFor(dateKey);
+      const post = await reddit.submitCustomPost({
+        title: `SumChain #${dayNumberOf(dateKey)} — ${rule.emoji} ${rule.name} | Can you beat today's board?`,
+        entry: 'default',
+        postData: { dateKey },
+      });
+      return post.id;
+    },
+    now: Date.now,
+  });
 
 app.post('/internal/menu/create-post', async (c) => {
   const id = await createDailyPostWithRecap();

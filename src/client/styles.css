@@ -1829,3 +1829,46 @@ b {
     min-height: 44px;
   }
 }
+
+/* ---------- v2.0.3: "Post as u/name" (name ellipsizes), public-comment note, init retry ---------- */
+.act-row .btn-post {
+  flex: 1 1 0;
+}
+.act-row:has(.btn-post) {
+  gap: 6px;
+}
+@container acts (min-width: 331px) {
+  .act-row:has(.btn-post) > * {
+    padding: 0 8px;
+  }
+}
+.act-row:has(.btn-post) > :not(.btn-post) {
+  flex: none;
+}
+.post-long {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.post-short {
+  display: none;
+}
+@container acts (max-width: 296px) {
+  .post-long {
+    display: none;
+  }
+  .post-short {
+    display: inline;
+  }
+}
+.post-note {
+  margin: -2px 0 0;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.init-failed .act-row {
+  width: min(320px, 88vw);
+}

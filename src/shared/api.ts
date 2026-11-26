@@ -114,7 +114,8 @@ export type CommentResponse = { type: 'comment'; ok: boolean; url?: string; mess
 
 /** POST /api/flair  body: FlairRequest. Opt-in streak flair (default off). applied = flair was set now. */
 export type FlairRequest = { optIn: boolean };
-export type FlairResponse = { type: 'flair'; optIn: boolean; applied: boolean };
+/** v2.0.3: message explains a not-applied opt-in (e.g. flair disabled, or no ranked run today). */
+export type FlairResponse = { type: 'flair'; optIn: boolean; applied: boolean; message?: string };
 
 /** POST /api/twist  body: TwistRequest. 403 unless champion.canPick. */
 export type TwistRequest = { twist: TwistId };

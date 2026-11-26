@@ -1,13 +1,13 @@
 # SumChain
 
-> Drag a chain of tiles that adds up to today's number. 60 seconds. Same board for everyone on Reddit.
+> Drag a chain of tiles that adds up to today's number. 45–60 seconds. Same board for everyone on Reddit.
 
 SumChain is a daily number puzzle built on Reddit's Developer Platform (Devvit Web) as an Interactive Post, for Reddit's Game of the Day Hackathon 2026.
-Everyone gets the same board each UTC day and one ranked 60-second run. You land on a shared leaderboard and can post a spoiler-free emoji card.
+Everyone gets the same board each UTC day and one ranked run of 45–60 seconds. You land on a shared leaderboard and can post a spoiler-free emoji card.
 
 ## How to play (5-second rules)
 
-1. Press **Play**. The timer (60 s) starts on your **first touch**, not on load.
+1. Press **Play**. The timer (45–60 s by rule) starts on your **first touch**, not on load.
 2. **Drag through adjacent tiles** (diagonals allowed unless the daily rule says otherwise). The sum bubble turns **green** when you hit today's target (usually 10).
 3. **Release** on the target sum with 2 or more tiles and they clear while new ones fall in. A wrong sum gives a soft shake and costs nothing but time.
 4. Drag back onto the previous tile to un-select it. No tile is used twice in one chain. Once the sum overshoots the target, the chain won't grow any further; just slide back one tile.
@@ -29,6 +29,10 @@ Everyone gets the same board each UTC day and one ranked 60-second run. You land
 
 ## What's new
 
+### v2.0.3: pre-deploy polish
+
+The comment button now reads **Post as u/<you>** with a note that it posts a public comment from your account. The flair switch tells you when flair is saved but not applied yet. A slow server shows a Retry button instead of an unranked board. The daily recap names yesterday's champion in bold instead of pinging them with `u/`. If today's post is deleted or removed, the mod menu makes a fresh one. Avatar and flair calls no longer slow down a submit.
+
 ### v2.0.2: de-slop and accessibility
 
 Cleanup pass. The chrome emoji on the buttons and HUD are now small SVG icons that look the same on every device. Primary buttons and a few badges got darker text to pass WCAG AA contrast. The mute button and result buttons get bigger tap targets on tall screens. The board, timer and rank result now have proper labels for screen readers. Bonus names are plainer: **Gold + Combo Boost** and **Gold Boost**. Dropped the leftover template notes from the repo.
@@ -45,7 +49,7 @@ Cleanup pass. The chrome emoji on the buttons and HUD are now small SVG icons th
 
 ## What makes it fun, and fair
 
-Everyone plays the same board, so "I got 2,340" actually means something. You can swap notes on a tricky layout and nobody got a luckier draw. A run is one minute. Long chains of small numbers pay off far more than quick short ones, so each drag is a small gamble: reach for six tiles or bank a safe three.
+Everyone plays the same board, so "I got 2,340" actually means something. You can swap notes on a tricky layout and nobody got a luckier draw. A run lasts 45–60 seconds. Long chains of small numbers pay off far more than quick short ones, so each drag is a small gamble: reach for six tiles or bank a safe three.
 
 There's no tutorial. A ghost finger shows one chain when the board loads, and again after a few idle seconds. Each tile you add plays a slightly higher synth tick (Web Audio, no sound files). After the run you see a miniature of your best chain, like `2★ 5 1 2 · +320`, plus a pace strip that matches the emoji card you can paste.
 
@@ -60,6 +64,18 @@ SumChain #12 ⭐ Gold Rush
 🟨🟧🟥🟥🟧🟨
 ```
 One emoji per 10 s window (⬛ 0 · 🟦 <250 · 🟩 <600 · 🟨 <1200 · 🟧 <2200 · 🟥 ≥2200). No board is revealed. `Top N%` appears only when you're ahead of someone (never for a lone #1 or last place). The combo stat is omitted when you never chained a combo (no "x0").
+
+## Data we store
+
+- **Per player:** Reddit username, Snoovatar URL, each run's score summary (score, best chain, combo, pace strip, start time), streak, flair opt-in, whether you posted a result comment, and the twist you picked as #1.
+- **Where:** this installation's Devvit Redis only, so each subreddit's data is separate. Move logs are replayed and then dropped.
+- **Never stored:** email, IP address, location, device data, messages, or anything about your other Reddit activity. Nothing is sent outside Reddit.
+
+## For moderators
+
+- **Install:** add the app to your subreddit from its page on developers.reddit.com. Installing creates today's post, and the scheduler posts a new one every 00:00 UTC.
+- **Create today's post:** mod menu → **SumChain: create today's post**. If today's post exists it opens it. If it was deleted or removed, a fresh one is created.
+- **Streak flair:** turn on Mod Tools → User flair → *Enable user flair in this community*. Players still opt in themselves (default off), and the game works without it.
 
 ## Architecture
 
@@ -123,7 +139,7 @@ npm run login            # devvit login (one-time)
 npm run deploy           # typecheck + tests + devvit upload
 npm run dev -- r/<your_test_subreddit>   # live playtest
 ```
-Then, in your test subreddit, open the mod menu and pick **SumChain: create today's post**. (Don't run `devvit publish` during the hackathon. Judging uses the private test subreddit.)
+Then, in your test subreddit, open the mod menu and pick **SumChain: create today's post**. (Don't run `devvit publish` during the hackathon. Judging uses a public test subreddit with fewer than 200 members. A private one needs the `dr-admin-approve` app.)
 
 ## Tests
 
@@ -134,6 +150,7 @@ Then, in your test subreddit, open the mod menu and pick **SumChain: create toda
 | `src/server/app.test.ts` | concurrent double-submit / comment races, invalid calendar dates |
 | `tests/api.test.ts` | init / submit / forged runs / double submit / streaks / leaderboard ordering / server-built comment card + rate limit |
 | `tests/v20.test.ts` | archive ranking, midnight grace, start lock / forfeit, avatar cache, flair opt-in, comment attribution, frozen board mods + replay parity, champion's pick, rival, recap, share text |
+| `tests/v203.test.ts` | deleted/removed daily post recovery + lock, parallel avatar/flair on submit, flair feedback messages |
 | `tests/pace.test.ts` | share-card strip and on-screen pace heatmap use the same v2.0 thresholds |
 
 ## Tech

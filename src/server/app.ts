@@ -121,11 +121,11 @@ export const recapText = async (
   const pick: TwistPick | null = pickRaw ? JSON.parse(pickRaw) : null;
   const chain = saved ? ` (best chain ${saved.bestChain})` : '';
   const lines = [
-    `🏆 Yesterday's #${dayNumberOf(yesterday)} champion: u/${first.member} with ${first.score.toLocaleString('en-US')} pts${chain}. Can anyone top them today?`,
+    `🏆 Yesterday's #${dayNumberOf(yesterday)} champion: **${first.member}** with ${first.score.toLocaleString('en-US')} pts${chain}. Can anyone top them today?`,
   ];
   if (pick)
     lines.push(
-      `👑 Today's twist ${TWIST_NAMES[pick.twist]} was picked by u/${pick.pickedBy}.`
+      `👑 Today's twist ${TWIST_NAMES[pick.twist]} was picked by **${pick.pickedBy}**.`
     );
   return lines.join('\n\n');
 };
@@ -462,7 +462,6 @@ export const createApp = (deps: AppDeps): Hono => {
         const tiles = s.clears.reduce((sum, clear) => sum + clear.len, 0);
         await store.incrBy(goalKey(date), tiles);
         claimed = true;
-        await refreshAvatar(user);
       }
     }
     if (!raw) throw new Error('Accepted result missing');
@@ -477,15 +476,19 @@ export const createApp = (deps: AppDeps): Hono => {
       streak = { current, best: Math.max(streak.best, current), lastDate: date };
       await store.set(streakKey(user), JSON.stringify(streak));
     }
-    if (claimed && eligible && (await flairOptIn(user)))
-      await applyFlair(user, streak);
-    const [result, top, communityGoal, champion] = await Promise.all([
+    // Reddit calls (each quietly wrapped) run alongside the final reads: latency is max(), not sum().
+    const [result, rows, communityGoal, champion, avatarUrl] = await Promise.all([
       resultFor(date, user),
       topFor(date),
       goalFor(date),
       championFor(date, today, user),
+      claimed ? refreshAvatar(user) : undefined,
+      claimed && eligible && flairOptIn(user).then((on) => on && applyFlair(user, streak)),
     ]);
     if (!result) throw new Error('Accepted result missing');
+    const top = avatarUrl
+      ? rows.map((entry) => (entry.username === user ? { ...entry, avatarUrl } : entry))
+      : rows;
     return c.json<SubmitResponse>({
       type: 'submit',
       result,
@@ -531,9 +534,20 @@ export const createApp = (deps: AppDeps): Hono => {
     await store.set(flairOptInKey(user), optIn ? '1' : '0');
     const today = dateKeyOf(deps.now());
     const streak = await streakFor(user, today);
-    const applied =
-      optIn && streak.lastDate === today && (await applyFlair(user, streak));
-    return c.json<FlairResponse>({ type: 'flair', optIn, applied });
+    const ranToday = streak.lastDate === today;
+    const applied = optIn && ranToday && (await applyFlair(user, streak));
+    const message =
+      !optIn || applied
+        ? undefined
+        : ranToday
+          ? 'Flair isn’t enabled in this subreddit.'
+          : 'Saved. Flair shows after your next ranked run today.';
+    return c.json<FlairResponse>({
+      type: 'flair',
+      optIn,
+      applied,
+      ...(message ? { message } : {}),
+    });
   });
   app.post('/api/twist', async (c) => {
     const user = await deps.getUsername();

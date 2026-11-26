@@ -89,29 +89,35 @@ const App = () => {
     setRun({ game: createGame(seed, ruleById(ruleId)), practice: true, id: Date.now(), notice });
   };
 
-  useEffect(() => {
-    const start = (b: Boot) => {
-      setBoot(b);
-      const played = b.init.played;
-      if (played)
-        setDaily({
-          practice: false,
-          rule: ruleById(b.init.ruleId),
-          dayNumber: b.init.dayNumber,
-          ...fromResult(played),
-          status: 'ranked',
-          note: '',
-          retry: false,
-          celebrate: false,
-        });
-      else if (b.init.forfeited) startPractice(b.init.ruleId, FORFEIT_NOTE);
-      else setRun({ game: createDailyGame(b.init.dateKey, b.init.mods), practice: false, id: 0, notice: null });
-    };
-    fetchInit().then(
+  const [initFailed, setInitFailed] = useState(false);
+  const start = (b: Boot) => {
+    setBoot(b);
+    const played = b.init.played;
+    if (played)
+      setDaily({
+        practice: false,
+        rule: ruleById(b.init.ruleId),
+        dayNumber: b.init.dayNumber,
+        ...fromResult(played),
+        status: 'ranked',
+        note: '',
+        retry: false,
+        celebrate: false,
+      });
+    else if (b.init.forfeited) startPractice(b.init.ruleId, FORFEIT_NOTE);
+    else setRun({ game: createDailyGame(b.init.dateKey, b.init.mods), practice: false, id: 0, notice: null });
+  };
+  // A slow cold start must not silently drop a logged-in player into an unranked board: ask first.
+  const load = () =>
+    void fetchInit().then(
       (init) => start({ init, offline: false }),
-      () => start({ init: offlineInit(), offline: true }),
+      () => setInitFailed(true),
     );
-  }, []);
+  useEffect(load, []);
+  const retry = () => {
+    setInitFailed(false);
+    load();
+  };
 
   const submit = (b: Boot, moves: Move[]) => {
     setPending(moves);
@@ -153,7 +159,23 @@ const App = () => {
     );
   };
 
-  if (!boot) return <Loading />;
+  if (!boot)
+    return initFailed ? (
+      <div className="screen loading init-failed" role="alert">
+        <Logo size={72} />
+        <p>Couldn't reach the server.</p>
+        <div className="act-row">
+          <button className="btn-primary" onClick={retry}>
+            Retry
+          </button>
+          <button className="btn" onClick={() => start({ init: offlineInit(), offline: true })}>
+            Play unranked
+          </button>
+        </div>
+      </div>
+    ) : (
+      <Loading />
+    );
 
   if (run) {
     const { init } = boot;

@@ -42,8 +42,11 @@ const post = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-const call = async <T>(path: string, body?: unknown, extra?: Record<string, string>): Promise<T> => {
-  const signal = AbortSignal.timeout(8000);
+/** /api/init gets extra headroom for cold starts; everything else keeps the short timeout. */
+export const INIT_TIMEOUT_MS = 15_000;
+
+const call = async <T>(path: string, body?: unknown, extra?: Record<string, string>, timeoutMs = 8000): Promise<T> => {
+  const signal = AbortSignal.timeout(timeoutMs);
   const res = await fetch(path + forwarded(extra), body === undefined ? { signal } : { ...post(body), signal });
   if (!res.ok) {
     const err: unknown = await res.json().catch(() => null);
@@ -58,7 +61,7 @@ const call = async <T>(path: string, body?: unknown, extra?: Record<string, stri
 
 export const fetchInit = () => {
   const challenge = readChallenge();
-  return call<InitResponse>('/api/init', undefined, challenge ? { challenger: challenge.c } : {});
+  return call<InitResponse>('/api/init', undefined, challenge ? { challenger: challenge.c } : {}, INIT_TIMEOUT_MS);
 };
 export const startRun = (req: StartRequest) => call<StartResponse>('/api/start', req);
 export const submitRun = (req: SubmitRequest) => call<SubmitResponse>('/api/submit', req);
@@ -69,4 +72,7 @@ export const submitRunKeepalive = (req: SubmitRequest): void => {
 export const fetchLeaderboard = () => call<LeaderboardResponse>('/api/leaderboard');
 export const postComment = (req: CommentRequest) => call<CommentResponse>('/api/comment', req);
 export const setFlair = (req: FlairRequest) => call<FlairResponse>('/api/flair', req);
+/** Toast after a flair toggle: an opt-in the server couldn't apply yet still needs feedback. */
+export const flairToast = (r: FlairResponse): string =>
+  !r.optIn ? 'Streak flair is off' : r.applied ? 'Streak flair is on' : (r.message ?? 'Saved. Flair shows after your next ranked run today.');
 export const pickTwist = (req: TwistRequest) => call<TwistResponse>('/api/twist', req);

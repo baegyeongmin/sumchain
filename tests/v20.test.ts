@@ -330,8 +330,9 @@ describe('P1-1 daily recap + P2-1 share text', () => {
     await submit(keyOf(0), movesFor(keyOf(0), 5));
     await store.set(`sc:twist:${keyOf(1)}`, JSON.stringify({ twist: 'gold', pickedBy: 'alice' }));
     const text = await recapText(store, keyOf(1));
-    expect(text).toMatch(/^🏆 Yesterday's #1 champion: u\/alice with [\d,]+ pts \(best chain \d+\)\. Can anyone top them today\?/);
-    expect(text).toContain('👑 Today\'s twist ✨ Extra Gold was picked by u/alice.');
+    expect(text).toMatch(/^🏆 Yesterday's #1 champion: \*\*alice\*\* with [\d,]+ pts \(best chain \d+\)\. Can anyone top them today\?/);
+    expect(text).toContain('👑 Today\'s twist ✨ Extra Gold was picked by **alice**.');
+    expect(text).not.toContain('u/');
   });
 
   it('never says "Top 100%" for last place or a lone #1', () => {

@@ -3,7 +3,7 @@ import type { ChampionState, CommunityGoal, InitResponse, LeaderboardEntry, Twis
 import { Avatar } from './avatar';
 import { GoalBar, TWISTS } from './goal';
 import { comboLabel, flairFor, msUntilNextPuzzle, shareText, type BestChain, type ClearEvent, type Rule } from '../shared/engine';
-import { fetchLeaderboard, pickTwist, postComment, setFlair } from './api';
+import { fetchLeaderboard, flairToast, pickTwist, postComment, setFlair } from './api';
 import { fmt, fmtDur, reducedMotion, useCountUp, useNow } from './hooks';
 import { BoltIcon, ChainIcon, CommentIcon, CopyIcon, FlameIcon, SwordsIcon, TargetIcon } from './icons';
 import { paceLevel, paceTier } from './pace';
@@ -74,7 +74,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
   const combo = comboLabel(o.maxCombo);
 
   const copy = async () => {
-    if (await copyText(share)) {
+    if (await copyText(share).catch(() => false)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } else showToast("Couldn't copy, sorry");
@@ -102,7 +102,7 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
     try {
       const r = await setFlair({ optIn: want });
       setFlairPick(r.optIn);
-      if (r.applied) showToast('Streak flair is on');
+      showToast(flairToast(r));
     } catch (e) {
       setFlairPick(!want);
       showToast(e instanceof Error ? e.message : "Couldn't update flair");
@@ -233,20 +233,27 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
                   </button>
                 )}
                 {ranked && (
-                  <button className="btn" aria-label="Post as comment" disabled={posted !== 'idle'} onClick={() => void comment()}>
+                  <button
+                    className="btn btn-post"
+                    aria-label={`Post a public comment as u/${init.username}`}
+                    title={`Post as u/${init.username}`}
+                    disabled={posted !== 'idle'}
+                    onClick={() => void comment()}
+                  >
                     {posted === 'done' ? (
                       '✓ Posted'
                     ) : posted === 'posting' ? (
                       'Posting…'
                     ) : (
                       <>
-                        <CommentIcon /> <span className="lbl-long">Comment</span>
-                        <span className="lbl-short">Post</span>
+                        <CommentIcon /> <span className="post-long">Post as u/{init.username}</span>
+                        <span className="post-short">Post</span>
                       </>
                     )}
                   </button>
                 )}
               </div>
+              {ranked && posted !== 'done' && <p className="post-note muted">Posts a public comment as u/{init.username}</p>}
               <div className="sub-row">
                 <button className="btn btn-sub" onClick={onPractice}>
                   <TargetIcon /> Practice<span className="lbl-long"> all 7 rules</span>
