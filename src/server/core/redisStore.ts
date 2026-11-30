@@ -24,4 +24,12 @@ export const redisStore = (redis: typeof devvitRedis): Store => ({
   zCard: (key) => redis.zCard(key),
   zRange: (key, start, stop) =>
     redis.zRange(key, start, stop, { by: 'rank', reverse: true }),
+  // No ZCOUNT in Devvit: the lowest member at >= score (ties: lexicographic first) has ascending rank = count below.
+  zCountBelow: async (key, score) => {
+    const [first] = await redis.zRange(key, score, '+inf', {
+      by: 'score',
+      limit: { offset: 0, count: 1 },
+    });
+    return first ? ((await redis.zRank(key, first.member)) ?? 0) : redis.zCard(key);
+  },
 });

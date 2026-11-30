@@ -97,6 +97,21 @@ const Splash = () => {
             <FlameIcon /> {init.streak.current}-day streak
           </span>}
       </div>
+      {init?.yesterday && init.yesterday.top.length > 0 && (
+        <div className="podium-row">
+          <span className="podium-label">Yesterday's #{init.yesterday.dayNumber} podium</span>
+          <ol>
+            {init.yesterday.top.slice(0, 3).map((e) => (
+              <li key={e.username}>
+                <span className={`lb-rank podium p${e.rank}`}>{e.rank}</span>
+                <Avatar username={e.username} url={e.avatarUrl} />
+                <span className="podium-name">u/{e.username}</span>
+                <b>{fmt(e.score)}</b>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
       {rival && (
         <p className="splash-rival">
           {rival.source === 'challenge' ? (

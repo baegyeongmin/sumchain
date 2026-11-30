@@ -11,12 +11,16 @@ import type {
   LeaderboardEntry,
   LeaderboardResponse,
   MyResult,
+  Par,
   Rival,
+  RunResponse,
   StartResponse,
   Streak,
   SubmitResponse,
+  SubscribeResponse,
   TwistId,
   TwistResponse,
+  Yesterday,
 } from '../shared/api';
 import {
   applyMods,
@@ -26,10 +30,12 @@ import {
   dayNumberOf,
   END_GRACE_MS,
   NO_MODS,
+  parFor,
   replay,
   ruleFor,
   shareTextFrom,
   shareWindows,
+  type Move,
 } from '../shared/engine';
 import { bonusFor, goalProgress } from '../shared/community';
 import type { Store } from './core/store';
@@ -45,12 +51,13 @@ export type AppDeps = {
   setUserFlair?: (username: string, text: string) => Promise<void>;
   getAvatarUrl?: (username: string) => Promise<string | undefined>;
   getTodayPostId?: () => Promise<string | null>;
+  subscribe?: () => Promise<void>; // runs as the viewer
 };
 
 type SavedResult = Pick<
   MyResult,
   'score' | 'bestChain' | 'maxCombo' | 'windows'
-> & { best?: MyResult['best'] };
+> & { best?: MyResult['best']; moves?: Move[] }; // moves: v2.1+ (accepted, replayed)
 type TwistPick = { twist: TwistId; pickedBy: string };
 
 const DAY_MS = 86_400_000;
@@ -76,6 +83,9 @@ const startKey = (date: string, user: string): string =>
 const flairOptInKey = (user: string): string => `sc:flairOptIn:${user}`;
 const modsKey = (date: string): string => `sc:mods:${date}`;
 const twistKey = (date: string): string => `sc:twist:${date}`;
+const chainsKey = (date: string): string => `sc:chains:${date}`;
+const parKey = (date: string): string => `sc:par:${date}`;
+const joinedKey = (user: string): string => `sc:joined:${user}`;
 const midnight = (date: string): number => Date.parse(`${date}T00:00:00Z`);
 const shiftDay = (date: string, days: number): string =>
   dateKeyOf(midnight(date) + days * DAY_MS);
@@ -170,8 +180,8 @@ export const createApp = (deps: AppDeps): Hono => {
       ? { ...saved, current: 0 }
       : saved;
   };
-  const topFor = async (date: string): Promise<LeaderboardEntry[]> => {
-    const rows = await store.zRange(lbKey(date), 0, 9);
+  const topFor = async (date: string, count = 10): Promise<LeaderboardEntry[]> => {
+    const rows = await store.zRange(lbKey(date), 0, count - 1);
     const avatars = await Promise.all(
       rows.map((entry) => store.get(avatarKey(entry.member)))
     );
@@ -251,6 +261,21 @@ export const createApp = (deps: AppDeps): Hono => {
     );
     return winner;
   };
+  /** Computed once per (date, mods); the mods tag only matters if a date's mods weren't frozen yet. */
+  const parOf = async (date: string, mods: BoardMods): Promise<Par> => {
+    const tag = JSON.stringify(mods);
+    const raw = await store.get(parKey(date));
+    const cached: { mods: string; par: Par } | null = raw ? JSON.parse(raw) : null;
+    if (cached?.mods === tag) return cached.par;
+    const par = parFor(date, mods);
+    await store.set(parKey(date), JSON.stringify({ mods: tag, par }));
+    return par;
+  };
+  const yesterdayFor = async (date: string): Promise<Yesterday | null> => {
+    const day = shiftDay(date, -1);
+    const top = await topFor(day, 3);
+    return top.length ? { dateKey: day, dayNumber: dayNumberOf(day), top } : null;
+  };
   const championFor = async (
     date: string,
     today: string,
@@ -266,30 +291,36 @@ export const createApp = (deps: AppDeps): Hono => {
       picked: pick?.twist ?? null,
     };
   };
+  const runOf = async (
+    date: string,
+    username: string,
+    source: Rival['source']
+  ): Promise<{ rival: Rival; saved: SavedResult } | null> => {
+    const [raw, avatarUrl] = await Promise.all([
+      store.get(resultKey(date, username)),
+      store.get(avatarKey(username)),
+    ]);
+    if (!raw) return null;
+    const saved: SavedResult = JSON.parse(raw);
+    return {
+      saved,
+      rival: {
+        username,
+        score: saved.score,
+        windows: saved.windows,
+        ...(avatarUrl ? { avatarUrl } : {}),
+        source,
+      },
+    };
+  };
   const rivalFor = async (
     date: string,
     user: string | null,
     challenger: string | undefined,
     top: LeaderboardEntry[]
   ): Promise<Rival | null> => {
-    const load = async (
-      username: string,
-      source: Rival['source']
-    ): Promise<Rival | null> => {
-      const [raw, avatarUrl] = await Promise.all([
-        store.get(resultKey(date, username)),
-        store.get(avatarKey(username)),
-      ]);
-      if (!raw) return null;
-      const saved: SavedResult = JSON.parse(raw);
-      return {
-        username,
-        score: saved.score,
-        windows: saved.windows,
-        ...(avatarUrl ? { avatarUrl } : {}),
-        source,
-      };
-    };
+    const load = async (username: string, source: Rival['source']) =>
+      (await runOf(date, username, source))?.rival ?? null;
     const challenge =
       isUsername(challenger) && challenger !== user
         ? await load(challenger, 'challenge')
@@ -305,17 +336,30 @@ export const createApp = (deps: AppDeps): Hono => {
     const raw = user ? await store.get(resultKey(date, user)) : undefined;
     if (!raw || !user) return null;
     const saved: SavedResult = JSON.parse(raw);
-    const [position, total] = await Promise.all([
+    const [position, total, inChains, shorter, chainPlayers] = await Promise.all([
       store.zRank(lbKey(date), user),
       store.zCard(lbKey(date)),
+      store.zScore(chainsKey(date), user),
+      store.zCountBelow(chainsKey(date), saved.bestChain),
+      store.zCard(chainsKey(date)),
     ]);
     const rank = (position ?? 0) + 1;
+    // Dates before v2.1 have no chains zset: the field is just omitted.
+    const beat =
+      inChains !== undefined && chainPlayers > 1
+        ? { chainBeatPct: Math.round((shorter / (chainPlayers - 1)) * 100) }
+        : {};
+    // Spelled out so the stored moves never ride along in init/submit payloads.
     return {
-      ...saved,
+      score: saved.score,
+      bestChain: saved.bestChain,
+      maxCombo: saved.maxCombo,
+      windows: saved.windows,
       best: saved.best ?? null,
       rank,
       total,
       percentile: Math.max(1, Math.ceil((rank / Math.max(1, total)) * 100)),
+      ...beat,
     };
   };
   app.use(
@@ -345,11 +389,13 @@ export const createApp = (deps: AppDeps): Hono => {
       top,
       communityGoal,
       started,
-      mods,
+      { mods, par },
       champion,
       optIn,
       myAvatarUrl,
       todayPostId,
+      yesterday,
+      joined,
     ] = await Promise.all([
       resultFor(dateKey, user),
       streakFor(user, todayKey),
@@ -357,13 +403,15 @@ export const createApp = (deps: AppDeps): Hono => {
       topFor(dateKey),
       goalFor(dateKey),
       user ? store.get(startKey(dateKey, user)) : undefined,
-      modsFor(dateKey, todayKey),
+      modsFor(dateKey, todayKey).then(async (m) => ({ mods: m, par: await parOf(dateKey, m) })),
       championFor(dateKey, todayKey, user),
       flairOptIn(user),
       user ? avatarOf(user) : undefined,
       quietly('today post lookup', async () =>
         deps.getTodayPostId ? await deps.getTodayPostId() : null
       ),
+      yesterdayFor(dateKey),
+      user ? store.get(joinedKey(user)) : undefined,
     ]);
     const forfeited = user !== null && started !== undefined && played === null;
     const rival = await rivalFor(dateKey, user, c.req.query('challenger'), top);
@@ -390,6 +438,9 @@ export const createApp = (deps: AppDeps): Hono => {
       rival,
       champion,
       flairOptIn: optIn,
+      yesterday,
+      par,
+      subscribed: joined !== undefined,
     });
   });
   app.post('/api/start', async (c) => {
@@ -452,6 +503,7 @@ export const createApp = (deps: AppDeps): Hono => {
         maxCombo: s.maxCombo,
         windows: shareWindows(s),
         best: bestChain(s.clears),
+        moves: s.moves,
       };
       const encoded = JSON.stringify(saved);
       // Atomic claim: simultaneous requests cannot replace the first accepted run.
@@ -467,7 +519,10 @@ export const createApp = (deps: AppDeps): Hono => {
     if (!raw) throw new Error('Accepted result missing');
     const saved: SavedResult = JSON.parse(raw);
     // Idempotent writes also repair a retry after a partially completed request.
-    await store.zAdd(lbKey(date), { member: user, score: saved.score });
+    await Promise.all([
+      store.zAdd(lbKey(date), { member: user, score: saved.score }),
+      store.zAdd(chainsKey(date), { member: user, score: saved.bestChain }),
+    ]);
     let streak = await streakFor(user, eligible ? date : today);
     // Archive runs never touch the streak; a grace run never rewinds a newer lastDate.
     if (eligible && (!streak.lastDate || streak.lastDate < date)) {
@@ -523,6 +578,58 @@ export const createApp = (deps: AppDeps): Hono => {
       me,
       communityGoal,
     });
+  });
+  app.get('/api/run', async (c) => {
+    const target = c.req.query('player');
+    if (!isUsername(target)) return c.json(error('Invalid username'), 400);
+    const now = deps.now();
+    const today = dateKeyOf(now);
+    const [viewer, date] = await Promise.all([deps.getUsername(), postDate(today)]);
+    const [run, mods, mine, started] = await Promise.all([
+      runOf(date, target, 'pick'),
+      modsFor(date, today),
+      viewer ? store.get(resultKey(date, viewer)) : undefined,
+      viewer ? store.get(startKey(date, viewer)) : undefined,
+    ]);
+    if (!run) return c.json(error('That player has no run on this puzzle'), 404);
+    // Anti-copy: moves only reach viewers who can no longer submit for this date (stored result or forfeited).
+    // ponytail: an alt account can still play any run and then fetch; upgrade = reject a submit whose moves
+    // exactly match another stored run for the date.
+    const hiddenReason =
+      viewer === null
+        ? "Log in and finish this puzzle's ranked run to watch replays"
+        : mine === undefined && started === undefined
+          ? "Finish this puzzle's ranked run to watch replays"
+          : undefined;
+    return c.json<RunResponse>({
+      type: 'run',
+      dateKey: date,
+      rival: run.rival,
+      moves: hiddenReason ? null : (run.saved.moves ?? null),
+      mods,
+      ...(hiddenReason ? { hiddenReason } : {}),
+    });
+  });
+  app.post('/api/subscribe', async (c) => {
+    const user = await deps.getUsername();
+    if (!user) return c.json(error('Log in to join this subreddit'), 401);
+    const { subscribe } = deps;
+    const done =
+      subscribe &&
+      (await quietly('subscribe', async () => {
+        await subscribe();
+        return true;
+      }));
+    if (!done)
+      return c.json<SubscribeResponse>({
+        type: 'subscribe',
+        ok: false,
+        message: subscribe
+          ? 'Couldn’t join right now. Please try again.'
+          : 'Joining is unavailable in local preview.',
+      });
+    await store.set(joinedKey(user), '1');
+    return c.json<SubscribeResponse>({ type: 'subscribe', ok: true });
   });
   app.post('/api/flair', async (c) => {
     const user = await deps.getUsername();

@@ -1,4 +1,4 @@
-// HTTP contract between client (src/client) and server (src/server + local preview). PM-owned (v2.0 locked).
+// HTTP contract between client (src/client) and server (src/server + local preview). PM-owned (v2.1 locked).
 import type { BonusId, GoalProgress } from './community';
 import type { BestChain, Move, RuleId } from './engine';
 
@@ -18,7 +18,18 @@ export type MyResult = {
   maxCombo: number;
   windows: number[]; // points per 10s window (share card + ghost pace)
   best: BestChain | null; // showcase chain (null for runs stored before v1.1)
+  /** v2.1 crowd stat: % of the OTHER players whose best chain is shorter than yours (absent when total <= 1). */
+  chainBeatPct?: number;
 };
+
+/**
+ * v2.1 heuristic par for one date's board: the score of a deterministic steady-pace greedy bot playing
+ * that board with that date's mods (shared engine parFor). A clear, beatable target, not a proven max.
+ */
+export type Par = { score: number; windows: number[] };
+
+/** v2.1: the podium of the day before this post's date (up to 3 entries). */
+export type Yesterday = { dateKey: string; dayNumber: number; top: LeaderboardEntry[] };
 
 // ---------- v2.0: deterministic board modifiers ----------
 export type TwistId = 'gold' | 'combo'; // champion's pick: ✨ Extra Gold | ⚡ Extended Combo (3.0s)
@@ -44,7 +55,7 @@ export type Rival = {
   score: number;
   windows: number[]; // their points per 10s window, for the ghost pace bar
   avatarUrl?: string;
-  source: 'challenge' | 'top';
+  source: 'challenge' | 'top' | 'pick'; // v2.1 'pick' = chosen by tapping a leaderboard row
 };
 
 /** Payload passed through showShareSheet({ data }) and read back via getShareData(). JSON, ≤1024 chars. */
@@ -75,6 +86,10 @@ export type InitResponse = {
   rival: Rival | null;
   champion: ChampionState;
   flairOptIn: boolean;
+  // ---------- v2.1 ----------
+  yesterday: Yesterday | null; // null when nobody played the previous day
+  par: Par; // for dateKey with this date's mods
+  subscribed: boolean; // the viewer already tapped Join via this app (best effort; Reddit has no cheap check)
 };
 
 /** POST /api/start  body: StartRequest. Called on the first touch of a ranked run (idempotent). */
@@ -120,5 +135,25 @@ export type FlairResponse = { type: 'flair'; optIn: boolean; applied: boolean; m
 /** POST /api/twist  body: TwistRequest. 403 unless champion.canPick. */
 export type TwistRequest = { twist: TwistId };
 export type TwistResponse = { type: 'twist'; champion: ChampionState };
+
+/**
+ * v2.1 GET /api/run?player=<username>  (this post's date). Another player's stored run, for
+ * "Race u/x's ghost" (rival.windows) and "Watch u/x's run" (moves, replayed client-side with
+ * createDailyGame(dateKey, mods) + applyMove; deterministic, same as the server's replay).
+ * moves is null when hidden (the viewer is logged in and still has today's ranked run to play: no
+ * spoilers) or when the run was stored before v2.1. 404 when that user has no run for the date.
+ */
+export type RunResponse = {
+  type: 'run';
+  dateKey: string;
+  rival: Rival; // source: 'pick'
+  moves: Move[] | null;
+  mods: BoardMods;
+  hiddenReason?: string; // set when moves are withheld
+};
+
+/** v2.1 POST /api/subscribe (empty body). Explicit user tap only: subscribes the viewer to this subreddit. */
+export type SubscribeRequest = Record<string, never>;
+export type SubscribeResponse = { type: 'subscribe'; ok: boolean; message?: string };
 
 export type ErrorResponse = { status: 'error'; message: string };

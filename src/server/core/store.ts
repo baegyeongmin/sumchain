@@ -12,6 +12,7 @@ export type Store = {
   zRank: (key: string, member: string) => Promise<number | undefined>;
   zCard: (key: string) => Promise<number>;
   zRange: (key: string, start: number, stop: number) => Promise<SortedMember[]>;
+  zCountBelow: (key: string, score: number) => Promise<number>; // members scoring strictly below
 };
 
 export const memoryStore = (): Store => {
@@ -59,5 +60,7 @@ export const memoryStore = (): Store => {
     zCard: async (key) => sets.get(key)?.size ?? 0,
     zRange: async (key, start, stop) =>
       sorted(key).slice(start, stop < 0 ? undefined : stop + 1),
+    zCountBelow: async (key, score) =>
+      [...(sets.get(key)?.values() ?? [])].filter((v) => v < score).length,
   };
 };

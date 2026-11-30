@@ -15,7 +15,7 @@
   "scripts": { "dev": "vite build --watch", "build": "vite build" },
   "permissions": {
     "redis": true,
-    "reddit": { "enable": true, "asUser": ["SUBMIT_COMMENT"] }
+    "reddit": { "enable": true, "asUser": ["SUBMIT_COMMENT", "SUBSCRIBE_TO_SUBREDDIT"] }
   },
   "menu": {
     "items": [

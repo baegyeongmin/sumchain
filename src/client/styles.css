@@ -1872,3 +1872,261 @@ b {
 .init-failed .act-row {
   width: min(320px, 88vw);
 }
+
+/* ---------- v2.1: yesterday's podium, par, crowd chip, Join, row actions sheet, replay ---------- */
+.podium-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  min-width: 0;
+  z-index: 1;
+}
+.podium-label {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.podium-row ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 12.5px;
+}
+.podium-row li {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.podium-row .lb-rank,
+.podium-row .lb-avatar {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+.podium-name {
+  min-width: 0;
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.podium-row li b {
+  font-variant-numeric: tabular-nums;
+}
+/* Narrow but tall: one player per line so names stay readable. */
+@media (max-width: 520px) and (min-height: 700px) {
+  .podium-row ol {
+    flex-direction: column;
+    gap: 3px;
+  }
+  .podium-name {
+    max-width: 16em;
+  }
+}
+@media (max-width: 520px) and (max-height: 699px) {
+  .podium-row li {
+    flex: 1 1 0;
+  }
+  .podium-row .lb-avatar {
+    display: none;
+  }
+}
+@media (max-height: 520px) {
+  .podium-row {
+    display: none;
+  }
+}
+
+.res-par {
+  margin: -3px 0 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.res-par .up {
+  color: var(--ok);
+}
+.res-par .down {
+  color: #ffb020;
+}
+.stat-chip.crowd .crowd-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.next {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.join {
+  text-wrap: balance;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.btn-join {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent-2);
+  font-weight: 800;
+  text-decoration: underline;
+}
+.btn-join:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+/* Short portrait: par replaces the "points" caption, Join shares the countdown line (and hides with it
+   at <=560px tall), so the leaderboard keeps its rows. */
+@media (max-height: 700px) and (max-aspect-ratio: 5/4) {
+  .res-score span {
+    display: none;
+  }
+  .res-par {
+    margin: 0;
+  }
+  .next {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 10px;
+  }
+  .join-why {
+    display: none;
+  }
+}
+@media (max-height: 560px) and (max-aspect-ratio: 5/4) {
+  .next {
+    display: none;
+  }
+}
+
+/* leaderboard rows are buttons (except your own) */
+.lb li.act {
+  display: block;
+  padding: 0;
+}
+.lb-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 22px 20px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 1px 8px 1px 6px;
+  border-radius: 8px;
+  text-align: left;
+}
+.lb-row:hover {
+  background: #ffffff10;
+}
+.lb-row:focus-visible {
+  outline-offset: -2px;
+}
+@media (min-height: 700px) {
+  .lb-row {
+    min-height: 30px;
+  }
+}
+
+.row-sheet {
+  width: min(92vw, 360px);
+  max-width: none;
+  margin: auto auto 12px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 12px 40px #000a;
+}
+.row-sheet::backdrop {
+  background: #0009;
+}
+.sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+.sheet-head {
+  display: grid;
+  grid-template-columns: 22px 20px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.sheet-head .lb-score {
+  color: var(--muted);
+}
+.sheet-note {
+  margin: 2px 0;
+  font-size: 13px;
+  text-align: center;
+}
+.row-sheet .btn,
+.row-sheet .btn-primary {
+  width: 100%;
+  min-height: 40px;
+  font-size: 14px;
+}
+@media (min-height: 700px) {
+  .row-sheet .btn,
+  .row-sheet .btn-primary {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .row-sheet[open] {
+    animation: sheet-in 0.18s ease-out;
+  }
+}
+@keyframes sheet-in {
+  from {
+    translate: 0 16px;
+    opacity: 0;
+  }
+}
+
+.replay-ctrl {
+  gap: 10px;
+}
+.replay-ctrl .btn {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.replay-speed {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+}
+@media (min-height: 700px) {
+  .replay-ctrl,
+  .replay-ctrl .btn {
+    height: 44px;
+  }
+}
+.times-up small {
+  display: block;
+  max-width: 260px;
+  margin: 8px auto 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}

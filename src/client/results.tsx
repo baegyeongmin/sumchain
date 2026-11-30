@@ -1,13 +1,27 @@
-import { useEffect, useState, type CSSProperties } from 'react';
-import type { ChampionState, CommunityGoal, InitResponse, LeaderboardEntry, TwistId } from '../shared/api';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import type { ChampionState, CommunityGoal, InitResponse, LeaderboardEntry, RunResponse, TwistId } from '../shared/api';
 import { Avatar } from './avatar';
 import { GoalBar, TWISTS } from './goal';
 import { comboLabel, flairFor, msUntilNextPuzzle, shareText, type BestChain, type ClearEvent, type Rule } from '../shared/engine';
-import { fetchLeaderboard, flairToast, pickTwist, postComment, setFlair } from './api';
+import { fetchLeaderboard, fetchRun, flairToast, pickTwist, postComment, setFlair, subscribe } from './api';
 import { fmt, fmtDur, reducedMotion, useCountUp, useNow } from './hooks';
-import { BoltIcon, ChainIcon, CommentIcon, CopyIcon, FlameIcon, SwordsIcon, TargetIcon } from './icons';
+import {
+  BoltIcon,
+  ChainIcon,
+  CloseIcon,
+  CommentIcon,
+  CopyIcon,
+  EyeIcon,
+  FlameIcon,
+  GhostIcon,
+  JoinIcon,
+  PlayersIcon,
+  SwordsIcon,
+  TargetIcon,
+} from './icons';
+import { crowdText, parDelta, rowActionable } from './logic';
 import { paceLevel, paceTier } from './pace';
-import { copyText, loginPrompt, openPost, share as shareSheet, showToast } from './platform';
+import { copyText, loginPrompt, lsGet, lsSet, openPost, share as shareSheet, showToast } from './platform';
 
 export type Outcome = {
   practice: boolean;
@@ -23,6 +37,7 @@ export type Outcome = {
   note: string; // why it isn't ranked, or the server's reason when status is 'failed'
   retry: boolean; // failed on the network (not a server refusal): offer Retry
   celebrate: boolean;
+  chainBeatPct?: number | undefined; // crowd stat (ranked daily only)
 };
 
 type Props = {
@@ -32,13 +47,15 @@ type Props = {
   onPractice: () => void;
   onBack: (() => void) | null;
   onRetry: () => void;
+  onRace: (run: RunResponse) => void;
+  onWatch: (run: RunResponse) => void;
 };
 
 // shareText only reads t + points from clears; rebuild them from the per-window totals.
 const clearsOf = (windows: number[]): ClearEvent[] =>
   windows.map((points, i) => ({ t: i * 10_000, points, len: 0, golds: 0, combo: 0, cells: [], tiles: [] }));
 
-export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry }: Props) => {
+export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry, onRace, onWatch }: Props) => {
   const shown = useCountUp(o.score, 1200, 0);
   const now = useNow(1000);
   const [posted, setPosted] = useState<'idle' | 'posting' | 'done'>('idle');
@@ -52,6 +69,11 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
   const [picking, setPicking] = useState(false);
   const archive = init.dateKey !== init.todayKey;
   const ranked = !o.practice && o.status === 'ranked' && !offline;
+  const [sheet, setSheet] = useState<LeaderboardEntry | null>(null);
+  const sub = init.communityGoal.subredditName;
+  const joinKey = `sc:joined:${sub}`;
+  const [join, setJoin] = useState<'idle' | 'joining' | 'done'>('idle');
+  const canJoin = init.loggedIn && !offline && !!sub && !init.subscribed && (join === 'done' || lsGet(joinKey) !== '1');
 
   // Keep the leaderboard fresh while the results screen is open.
   useEffect(() => {
@@ -108,6 +130,18 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
       showToast(e instanceof Error ? e.message : "Couldn't update flair");
     }
   };
+  const joinSub = async () => {
+    setJoin('joining');
+    try {
+      const r = await subscribe({});
+      if (!r.ok) throw new Error(r.message ?? `Couldn't join r/${sub}`);
+      lsSet(joinKey, '1');
+      setJoin('done');
+    } catch (e) {
+      setJoin('idle');
+      showToast(e instanceof Error ? e.message : `Couldn't join r/${sub}`);
+    }
+  };
   const pick = async (twist: TwistId) => {
     setPicking(true);
     try {
@@ -138,6 +172,12 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           <b>{fmt(shown)}</b>
           <span>points</span>
         </div>
+        {!o.practice && init.par.score > 0 && (
+          <p className="res-par">
+            Par {fmt(init.par.score)}
+            <b className={`sp ${o.score >= init.par.score ? 'up' : 'down'}`}>{parDelta(o.score, init.par.score)}</b>
+          </p>
+        )}
 
         <div className="res-rank" role="status">
           {o.practice ? (
@@ -177,6 +217,11 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           ) : (
             <span className="stat-chip">
               <ChainIcon /> Best chain <b>{o.bestChain}</b>
+            </span>
+          )}
+          {!!o.chainBeatPct && (
+            <span className="stat-chip crowd">
+              <PlayersIcon /> <span className="crowd-txt">{crowdText(o.chainBeatPct)}</span>
             </span>
           )}
           {combo && (
@@ -281,7 +326,22 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           </div>
         ) : (
           <div className="next">
-            Next puzzle in <b>{fmtDur(msUntilNextPuzzle(now))}</b>
+            <span className="next-time">
+              Next puzzle in <b>{fmtDur(msUntilNextPuzzle(now))}</b>
+            </span>
+            {canJoin &&
+              (join === 'done' ? (
+                <span className="join" role="status">
+                  Joined r/{sub}
+                </span>
+              ) : (
+                <span className="join">
+                  <button className="btn-join" disabled={join === 'joining'} onClick={() => void joinSub()}>
+                    <JoinIcon /> Join r/{sub}
+                  </button>
+                  <span className="join-why"> to get tomorrow's board in your feed</span>
+                </span>
+              ))}
           </div>
         )}
       </section>
@@ -314,9 +374,14 @@ export const Results = ({ outcome: o, init, offline, onPractice, onBack, onRetry
           myAvatar={init.myAvatarUrl}
           myRank={o.practice ? null : o.rank}
           myScore={o.score}
+          offline={offline}
+          onPick={setSheet}
         />
         <GoalBar goal={board.goal} compact />
       </section>
+      {sheet && (
+        <RowSheet key={sheet.username} entry={sheet} onClose={() => setSheet(null)} onRace={onRace} onWatch={onWatch} />
+      )}
     </div>
   );
 };
@@ -371,25 +436,47 @@ const Leaderboard = ({
   myAvatar,
   myRank,
   myScore,
+  offline,
+  onPick,
 }: {
   top: LeaderboardEntry[];
   me: string;
   myAvatar: string | undefined;
   myRank: Outcome['rank'];
   myScore: number;
+  offline: boolean;
+  onPick: (e: LeaderboardEntry) => void;
 }) => {
   if (top.length === 0) return <p className="muted lb-empty">No ranked runs yet. Be the first.</p>;
   const inTop = top.some((e) => e.username === me);
   return (
     <ol className="lb">
-      {top.map((e) => (
-        <li key={e.username} className={e.username === me ? 'me' : ''}>
-          <span className={`lb-rank${e.rank <= 3 ? ` podium p${e.rank}` : ''}`}>{e.rank}</span>
-          <Avatar username={e.username} url={e.avatarUrl} />
-          <span className="lb-name">u/{e.username}</span>
-          <span className="lb-score">{fmt(e.score)}</span>
-        </li>
-      ))}
+      {top.map((e) => {
+        const cells = (
+          <>
+            <span className={`lb-rank${e.rank <= 3 ? ` podium p${e.rank}` : ''}`}>{e.rank}</span>
+            <Avatar username={e.username} url={e.avatarUrl} />
+            <span className="lb-name">u/{e.username}</span>
+            <span className="lb-score">{fmt(e.score)}</span>
+          </>
+        );
+        return rowActionable(e.username, me, offline) ? (
+          <li key={e.username} className="act">
+            <button
+              className="lb-row"
+              aria-haspopup="dialog"
+              aria-label={`#${e.rank} u/${e.username}, ${fmt(e.score)} points. Race or watch`}
+              onClick={() => onPick(e)}
+            >
+              {cells}
+            </button>
+          </li>
+        ) : (
+          <li key={e.username} className={e.username === me ? 'me' : ''}>
+            {cells}
+          </li>
+        );
+      })}
       {!inTop && myRank && (
         <li className="me">
           <span className="lb-rank">{myRank.rank}</span>
@@ -399,6 +486,77 @@ const Leaderboard = ({
         </li>
       )}
     </ol>
+  );
+};
+
+// Row actions for one player: a small sheet, dismissed by Esc, an outside tap or Close.
+const RowSheet = ({
+  entry,
+  onClose,
+  onRace,
+  onWatch,
+}: {
+  entry: LeaderboardEntry;
+  onClose: () => void;
+  onRace: (run: RunResponse) => void;
+  onWatch: (run: RunResponse) => void;
+}) => {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [run, setRun] = useState<RunResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const name = `u/${entry.username}`;
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    let live = true;
+    fetchRun(entry.username).then(
+      (r) => live && setRun(r),
+      (e: unknown) => live && setError(e instanceof Error ? e.message : "Couldn't load this run"),
+    );
+    return () => {
+      live = false;
+    };
+  }, [entry.username]);
+  return (
+    <dialog
+      ref={ref}
+      className="row-sheet"
+      aria-labelledby="row-sheet-name"
+      onClose={onClose}
+      onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
+    >
+      <div className="sheet-body">
+        <div className="sheet-head">
+          <span className={`lb-rank${entry.rank <= 3 ? ` podium p${entry.rank}` : ''}`}>{entry.rank}</span>
+          <Avatar username={entry.username} url={entry.avatarUrl} />
+          <b id="row-sheet-name" className="lb-name">
+            {name}
+          </b>
+          <span className="lb-score">{fmt(entry.score)}</span>
+          <button className="icon-btn" aria-label="Close" onClick={() => ref.current?.close()}>
+            <CloseIcon />
+          </button>
+        </div>
+        {error ? (
+          <p className="sheet-note warn">{error}</p>
+        ) : !run ? (
+          <p className="sheet-note muted pulse">Loading run…</p>
+        ) : (
+          <>
+            <button className="btn-primary" onClick={() => onRace(run)}>
+              <GhostIcon /> Race {name}'s ghost
+            </button>
+            {run.moves ? (
+              <button className="btn" onClick={() => onWatch(run)}>
+                <EyeIcon /> Watch {name}'s run
+              </button>
+            ) : (
+              <p className="sheet-note muted">{run.hiddenReason ?? 'This run was saved before replays existed'}</p>
+            )}
+          </>
+        )}
+      </div>
+    </dialog>
   );
 };
 

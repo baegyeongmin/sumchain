@@ -76,6 +76,13 @@ SumChain #12 ⭐ Gold Rush
 - **Comment card (v2.0.1):** `POST /api/comment` ignores the body; the server builds the card with `shareTextFrom` from the stored result (404 if you haven't played that post's date), appends `— u/<user>`, once per post date.
 - **Recap:** the scheduler's new post gets one app comment naming yesterday's #1 (`sc:recap:{today}` lock).
 
+### 5.2 v2.1: par, replays, podium
+- **Par:** `parFor(dateKey, mods)` in `src/shared/engine.ts` returns `{ score, windows }`. The bot (`parRun`) plays that date's board with that date's mods. Each clear it takes the longest chain `findChain` sees, and the clock advances by `PAR_PACE_MS` (2300) plus 100 ms per tile. Every 3rd clear it pauses at least a combo window plus 400 ms, which drops the combo. It stops when time runs out. `PAR_PACE_MS` is the one calibration constant: raise it for a weaker par, lower it for a stronger one. It is deterministic and cheap, so the server computes it once per date and serves it in `/api/init` (`par`). It's a beatable target, not a proven maximum, and it's the default ghost when there is no rival.
+- **Crowd stat:** `chainBeatPct` on the stored result is the share of the *other* players whose best chain is strictly shorter. Ties don't count, and it's omitted when you're the only player or the result predates v2.1.
+- **Replays:** each accepted run's move log is stored with its result. `GET /api/run?player=` serves the moves only to a viewer who can no longer submit for that date (stored result or forfeited start). Everyone else gets the rival's pace bar and a `hiddenReason`. The client rebuilds the run with `createDailyGame` and `applyMove`, so it matches the server's replay. This is an anti-copy rule: you can't read a winning chain before you've played the puzzle.
+- **Podium:** `/api/init` includes the top 3 of the day before the post's date (`yesterday`), or null when nobody played.
+- **Join:** results show a **Join r/sub** button that calls `POST /api/subscribe` only on a tap.
+
 ## 6. Feel spec (juice)
 - Tile select: scale 1.08 + glow, synth tick whose pitch rises with running sum.
 - Exact sum: bubble turns green + soft "ding" preview. Overshoot: bubble red.

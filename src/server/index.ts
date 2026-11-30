@@ -42,6 +42,7 @@ const app = createApp({
   getAvatarUrl: (username) => reddit.getSnoovatarUrl(username),
   getTodayPostId: async () =>
     (await redis.get(`sc:dailyPost:${dateKeyOf(Date.now())}`)) ?? null,
+  subscribe: () => reddit.subscribeToCurrentSubreddit(), // asUser SUBSCRIBE_TO_SUBREDDIT
 });
 
 const isPostId = (id: string): id is `t3_${string}` => id.startsWith('t3_');

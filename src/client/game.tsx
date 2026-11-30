@@ -1,7 +1,7 @@
 import './styles.css';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { InitResponse, MyResult } from '../shared/api';
+import type { BoardMods, InitResponse, MyResult, RunResponse } from '../shared/api';
 import { goalProgress } from '../shared/community';
 import {
   NO_MODS,
@@ -11,6 +11,7 @@ import {
   createGame,
   dateKeyOf,
   dayNumberOf,
+  parFor,
   ruleById,
   ruleFor,
   shareWindows,
@@ -21,11 +22,24 @@ import {
 import { HttpError, fetchInit, startRun, submitRun, submitRunKeepalive } from './api';
 import { Logo } from './logo';
 import { lsGet, lsSet } from './platform';
-import { Play } from './play';
+import { Play, type Pace } from './play';
+import { Replay } from './replay';
 import { Results, type Outcome } from './results';
 
 type Boot = { init: InitResponse; offline: boolean };
-type Run = { game: GameState; practice: boolean; id: number; notice: string | null };
+type Run = {
+  game: GameState;
+  practice: boolean;
+  id: number;
+  notice: string | null;
+  ghost: Pace | null;
+  mods: BoardMods | null; // badges: the daily board's modifiers
+  tag: string | null; // HUD tag override (ghost race)
+};
+
+// Daily board: race the rival, else par.
+const dailyGhost = (init: InitResponse): Pace =>
+  init.rival ? { label: `u/${init.rival.username}`, windows: init.rival.windows } : { label: 'Par', windows: init.par.windows };
 
 const offlineInit = (): InitResponse => {
   const today = dateKeyOf(Date.now());
@@ -50,6 +64,9 @@ const offlineInit = (): InitResponse => {
     rival: null,
     champion: { canPick: false, picked: null },
     flairOptIn: false,
+    yesterday: null,
+    par: parFor(today, NO_MODS),
+    subscribed: false,
   };
 };
 
@@ -60,6 +77,7 @@ const fromResult = (r: MyResult) => ({
   windows: r.windows,
   best: r.best,
   rank: { rank: r.rank, total: r.total, percentile: r.percentile },
+  chainBeatPct: r.chainBeatPct,
 });
 
 const unrankedReason = ({ init, offline }: Boot): string =>
@@ -77,6 +95,7 @@ const App = () => {
   const [daily, setDaily] = useState<Outcome | null>(null);
   const [practice, setPractice] = useState<Outcome | null>(null);
   const [pending, setPending] = useState<Move[] | null>(null);
+  const [watch, setWatch] = useState<RunResponse | null>(null);
   const [practiceRule, setPracticeRule] = useState<RuleId | null>(() => {
     const saved = lsGet('sc:practiceRule');
     return RULES.find((r) => r.id === saved)?.id ?? null;
@@ -86,7 +105,21 @@ const App = () => {
   const startPractice = (ruleId: RuleId, notice: string | null = null) => {
     setPractice(null);
     const seed = `practice:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    setRun({ game: createGame(seed, ruleById(ruleId)), practice: true, id: Date.now(), notice });
+    setRun({ game: createGame(seed, ruleById(ruleId)), practice: true, id: Date.now(), notice, ghost: null, mods: null, tag: null });
+  };
+  // Race a picked player's ghost on the same date's board, as practice (never submitted).
+  const race = (r: RunResponse) => {
+    setPractice(null);
+    const label = `u/${r.rival.username}`;
+    setRun({
+      game: createDailyGame(r.dateKey, r.mods),
+      practice: true,
+      id: Date.now(),
+      notice: null,
+      ghost: { label, windows: r.rival.windows },
+      mods: r.mods,
+      tag: `Practice vs ${label}`,
+    });
   };
 
   const [initFailed, setInitFailed] = useState(false);
@@ -105,7 +138,16 @@ const App = () => {
         celebrate: false,
       });
     else if (b.init.forfeited) startPractice(b.init.ruleId, FORFEIT_NOTE);
-    else setRun({ game: createDailyGame(b.init.dateKey, b.init.mods), practice: false, id: 0, notice: null });
+    else
+      setRun({
+        game: createDailyGame(b.init.dateKey, b.init.mods),
+        practice: false,
+        id: 0,
+        notice: null,
+        ghost: dailyGhost(b.init),
+        mods: b.init.mods,
+        tag: null,
+      });
   };
   // A slow cold start must not silently drop a logged-in player into an unranked board: ask first.
   const load = () =>
@@ -179,9 +221,9 @@ const App = () => {
 
   if (run) {
     const { init } = boot;
-    const tag = run.practice
+    const tag = run.tag ?? (run.practice
       ? 'Practice'
-      : `#${init.dayNumber} · ${init.ranked && !boot.offline ? 'ranked' : 'unranked'}`;
+      : `#${init.dayNumber} · ${init.ranked && !boot.offline ? 'ranked' : 'unranked'}`);
     const ranked = !run.practice && init.ranked && !boot.offline;
     const onEnd = (g: GameState, abandoned = false) => {
       setRun(null);
@@ -224,7 +266,7 @@ const App = () => {
       };
       document.addEventListener('visibilitychange', back);
     };
-    const onPickRule = run.practice
+    const onPickRule = run.practice && !run.ghost
       ? (id: RuleId) => {
           setPracticeRule(id);
           lsSet('sc:practiceRule', id);
@@ -240,8 +282,8 @@ const App = () => {
         onEnd={onEnd}
         onPickRule={onPickRule}
         ranked={ranked}
-        rival={run.practice ? null : init.rival}
-        mods={run.practice ? null : init.mods}
+        ghost={run.ghost}
+        mods={run.mods}
         notice={run.notice}
         onStart={ranked ? () => void startRun({ dateKey: init.dateKey }).catch(() => undefined) : null}
         onAbandon={ranked ? (g) => onEnd(g, true) : null}
@@ -249,6 +291,7 @@ const App = () => {
     );
   }
 
+  if (watch) return <Replay run={watch} onClose={() => setWatch(null)} />;
   const shown = practice ?? daily;
   if (!shown) return <Loading />;
   return (
@@ -260,6 +303,8 @@ const App = () => {
       onPractice={() => startPractice(practiceRule ?? ruleFor(boot.init.todayKey).id)}
       onBack={practice && daily ? () => setPractice(null) : null}
       onRetry={() => pending && submit(boot, pending)}
+      onRace={race}
+      onWatch={setWatch}
     />
   );
 };

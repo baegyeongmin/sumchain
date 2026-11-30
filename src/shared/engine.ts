@@ -1,6 +1,6 @@
 // SumChain — deterministic game engine shared by client (play) and server (replay/anti-cheat).
 // Pure functions, no DOM / Node APIs. See GAME_DESIGN.md §2-3.
-import type { BoardMods } from './api';
+import type { BoardMods, Par } from './api';
 
 export const COLS = 6;
 export const ROWS = 6;
@@ -316,6 +316,30 @@ export const bestChain = (clears: readonly ClearEvent[]): BestChain | null => {
   let best: ClearEvent | null = null;
   for (const c of clears) if (!best || c.points > best.points || (c.points === best.points && c.len > best.len)) best = c;
   return best && { tiles: best.tiles, points: best.points };
+};
+
+// ---------- v2.1 par ----------
+/** Par calibration: base ms per clear (+0.1 s per tile). Higher = weaker par; 2300 ≈ 2.6 s per clear. */
+export const PAR_PACE_MS = 2300;
+/**
+ * A steady "good human" bot on this board: always the longest chain findChain sees, PAR_PACE_MS + 0.1 s per
+ * tile per clear, and every 3rd clear a think pause that drops the combo. Deterministic; a few ms of CPU.
+ */
+export const parRun = (dateKey: string, mods: BoardMods = NO_MODS): GameState => {
+  const s = createDailyGame(dateKey, mods);
+  for (let t = 0, i = 1; ; i++) {
+    const path = findChain(s);
+    if (!path) break;
+    const quick = PAR_PACE_MS + 100 * path.length;
+    t += i % 3 === 0 ? Math.max(quick, s.rule.comboWindowMs + 400) : quick;
+    if (t > s.rule.durationMs) break;
+    applyMove(s, path, t);
+  }
+  return s;
+};
+export const parFor = (dateKey: string, mods: BoardMods = NO_MODS): Par => {
+  const s = parRun(dateKey, mods);
+  return { score: s.score, windows: shareWindows(s) };
 };
 
 // ---------- share card ----------

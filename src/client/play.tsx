@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import type { BoardMods, Rival } from '../shared/api';
+import type { BoardMods } from '../shared/api';
 import { bonusInfo } from '../shared/community';
 import {
   COLS,
@@ -15,10 +15,12 @@ import {
   previewPoints,
   type GameState,
   type RuleId,
+  type Tile,
 } from '../shared/engine';
 import { BonusIcon, ModBadges, TWISTS } from './goal';
 import { fmt, reducedMotion, useCountUp } from './hooks';
 import { ChainIcon, FlameIcon, GhostIcon, SoundOffIcon, SoundOnIcon } from './icons';
+import { colOf, dropsAfter, initialDrops, linePoints, rowOf, type Drops } from './logic';
 import { rivalAt } from './pace';
 import { showToast } from './platform';
 import * as sfx from './sfx';
@@ -29,6 +31,9 @@ type Fx =
   | { id: number; kind: 'pop'; cell: number; v: number; gold: boolean }
   | { id: number; kind: 'pts'; x: number; y: number; text: string; sub: string };
 
+/** Someone (or par) to race on the HUD pace bar. */
+export type Pace = { label: string; windows: number[] };
+
 type Props = {
   initial: GameState;
   tag: string;
@@ -36,7 +41,7 @@ type Props = {
   onEnd: (final: GameState) => void;
   onPickRule: ((id: RuleId) => void) | null; // practice only: restart under another rule
   ranked: boolean; // ranked daily run: idle hint stops after the first clear
-  rival: Rival | null; // ghost pace bar
+  ghost: Pace | null; // ghost pace bar (a rival, or par)
   mods: BoardMods | null; // daily board modifiers (badges)
   notice: string | null; // shown over the board until the first touch
   onStart: (() => void) | null; // first touch (ranked start lock)
@@ -55,8 +60,6 @@ const SHORT: Record<RuleId, string> = {
   smallfry: 'Small',
 };
 
-const rowOf = (i: number) => Math.floor(i / COLS);
-const colOf = (i: number) => i % COLS;
 const hue = (v: number) => 195 - (v - 1) * 24; // 1 = cool blue … 9 = hot red
 const pct = (n: number, of: number) => `${(n / of) * 100}%`;
 // React's CSSProperties has no custom-property keys; spreading avoids a cast.
@@ -64,16 +67,14 @@ const vars = (o: Record<`--${string}`, string | number>, base: CSSProperties = {
 
 let fxSeq = 0;
 
-export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, mods, notice, onStart, onAbandon }: Props) => {
+export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, ghost, mods, notice, onStart, onAbandon }: Props) => {
   const [game, setGame] = useState(initial);
   const [phase, setPhase] = useState<Phase>('ready');
   const [t0, setT0] = useState<number | null>(null);
   const [path, setPath] = useState<number[]>([]);
   const [preview, setPreview] = useState(0);
   const [fx, setFx] = useState<Fx[]>([]);
-  const [drops, setDrops] = useState<Record<string, [rows: number, delayMs: number]>>(() =>
-    Object.fromEntries(initial.cells.map((t, i) => [t.id, [ROWS, colOf(i) * 45 + (ROWS - rowOf(i)) * 25]])),
-  );
+  const [drops, setDrops] = useState<Drops>(() => initialDrops(initial.cells));
   const [idle, setIdle] = useState(false);
   const [activity, setActivity] = useState(0);
   const [muted, setMutedState] = useState(sfx.isMuted());
@@ -220,17 +221,7 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
     setGame(next);
     poke();
 
-    // New tiles fall in from above by as many rows as were spawned in their column.
-    const prevIds = new Set(g.cells.map((t) => t.id));
-    const spawned = new Array<number>(COLS).fill(0);
-    next.cells.forEach((t, i) => {
-      if (!prevIds.has(t.id)) spawned[colOf(i)] = (spawned[colOf(i)] ?? 0) + 1;
-    });
-    const d: Record<string, [number, number]> = {};
-    next.cells.forEach((t, i) => {
-      if (!prevIds.has(t.id)) d[t.id] = [spawned[colOf(i)] ?? 1, 0];
-    });
-    setDrops(d);
+    setDrops(dropsAfter(g, next));
     if (next.refreshes > g.refreshes) showToast('No chains left: fresh board');
 
     const cx = p.reduce((a, i) => a + colOf(i) + 0.5, 0) / p.length;
@@ -311,8 +302,6 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
   const hintSet = new Set(showHint ? hint : []);
   const pathSet = new Set(path);
   const hot = last !== undefined && last.combo >= 3;
-  const points = (cells: readonly number[]) =>
-    cells.map((i) => `${colOf(i) + 0.5},${rowOf(i) + 0.5}`).join(' ');
 
   return (
     <div className={`screen play ${phase}`}>
@@ -404,33 +393,11 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
           onPointerCancel={onCancel}
           onContextMenu={(e) => e.preventDefault()}
         >
-          <div className="tiles">
-            {game.cells
-              .map((tile, i) => ({ tile, i }))
-              .sort((a, b) => tileOrder(a.tile.id) - tileOrder(b.tile.id))
-              .map(({ tile, i }) => {
-                const drop = drops[tile.id];
-                return (
-                  <div
-                    key={tile.id}
-                    className="tile"
-                    style={{ transform: `translate(${colOf(i) * 100}%, ${rowOf(i) * 100}%)` }}
-                  >
-                    <div
-                      className={`face${tile.gold ? ' gold' : ''}${pathSet.has(i) ? ' sel' : ''}${hintSet.has(i) ? ' hint' : ''}${drop ? ' fall' : ''}`}
-                      style={vars({ '--h': hue(tile.v), '--drop': drop?.[0] ?? 0, '--delay': `${drop?.[1] ?? 0}ms` })}
-                    >
-                      {tile.v}
-                      {tile.gold && <span className="star">★</span>}
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
+          <Tiles cells={game.cells} drops={drops} sel={pathSet} hint={hintSet} />
 
           <svg className="trail" viewBox={`0 0 ${COLS} ${ROWS}`} aria-hidden="true">
-            {showHint && <polyline className="hint-line" points={points(hint)} />}
-            {path.length > 1 && <polyline className={`path ${bubbleState}`} points={points(path)} />}
+            {showHint && <polyline className="hint-line" points={linePoints(hint)} />}
+            {path.length > 1 && <polyline className={`path ${bubbleState}`} points={linePoints(path)} />}
           </svg>
 
           {showHint && <Ghost chain={hint} />}
@@ -482,8 +449,8 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
       </div>
 
       <div className="caption">
-        {rival && t0 !== null ? (
-          <GhostBar rival={rival} t0={t0} score={game.score} />
+        {ghost && t0 !== null ? (
+          <GhostBar ghost={ghost} t0={t0} score={game.score} />
         ) : showHint ? (
           <>
             Drag tiles that add up to <b>{target}</b>
@@ -499,6 +466,29 @@ export const Play = ({ initial, tag, offline, onEnd, onPickRule, ranked, rival, 
     </div>
   );
 };
+
+/** The board's tiles (shared by live play and the replay viewer). */
+export const Tiles = ({ cells, drops, sel, hint }: { cells: Tile[]; drops: Drops; sel: ReadonlySet<number>; hint: ReadonlySet<number> }) => (
+  <div className="tiles">
+    {cells
+      .map((tile, i) => ({ tile, i }))
+      .sort((a, b) => tileOrder(a.tile.id) - tileOrder(b.tile.id))
+      .map(({ tile, i }) => {
+        const drop = drops[tile.id];
+        return (
+          <div key={tile.id} className="tile" style={{ transform: pos(i) }}>
+            <div
+              className={`face${tile.gold ? ' gold' : ''}${sel.has(i) ? ' sel' : ''}${hint.has(i) ? ' hint' : ''}${drop ? ' fall' : ''}`}
+              style={vars({ '--h': hue(tile.v), '--drop': drop?.[0] ?? 0, '--delay': `${drop?.[1] ?? 0}ms` })}
+            >
+              {tile.v}
+              {tile.gold && <span className="star">★</span>}
+            </div>
+          </div>
+        );
+      })}
+  </div>
+);
 
 // Tile ids are `${col}:${k}`; rendering in a stable order keeps React from moving
 // DOM nodes (which would cancel their fall transitions).
@@ -535,10 +525,14 @@ const Timer = ({ t0, durationMs, onEnd }: { t0: number | null; durationMs: numbe
     return () => cancelAnimationFrame(raf);
   }, [t0, durationMs]);
 
+  return <TimerRing left={left} durationMs={durationMs} live={t0 !== null} />;
+};
+
+export const TimerRing = ({ left, durationMs, live }: { left: number; durationMs: number; live: boolean }) => {
   const secs = Math.ceil(left / 1000);
   const C = 2 * Math.PI * 21;
   return (
-    <div className={`timer${secs <= 10 && t0 !== null ? ' urgent' : ''}`} role="timer" aria-label={`${secs} seconds left`}>
+    <div className={`timer${secs <= 10 && live ? ' urgent' : ''}`} role="timer" aria-label={`${secs} seconds left`}>
       <svg viewBox="0 0 50 50">
         <circle className="timer-bg" cx="25" cy="25" r="21" />
         <circle
@@ -556,16 +550,16 @@ const Timer = ({ t0, durationMs, onEnd }: { t0: number | null; durationMs: numbe
 };
 
 // Ghost: live race against the rival's interpolated score at the same elapsed time.
-const GhostBar = ({ rival, t0, score }: { rival: Rival; t0: number; score: number }) => {
+const GhostBar = ({ ghost, t0, score }: { ghost: Pace; t0: number; score: number }) => {
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     const tickId = setInterval(() => setElapsed(performance.now() - t0), 250);
     return () => clearInterval(tickId);
   }, [t0]);
-  const diff = score - rivalAt(rival.windows, elapsed);
+  const diff = score - rivalAt(ghost.windows, elapsed);
   return (
     <span className={`ghost-bar ${diff >= 0 ? 'ahead' : 'behind'}`}>
-      <GhostIcon /> vs u/{rival.username} <b className="sp">{diff >= 0 ? `+${fmt(diff)} ahead` : `−${fmt(-diff)} behind`}</b>
+      <GhostIcon /> vs {ghost.label} <b className="sp">{diff >= 0 ? `+${fmt(diff)} ahead` : `−${fmt(-diff)} behind`}</b>
     </span>
   );
 };

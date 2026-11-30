@@ -5,10 +5,13 @@ import type {
   FlairResponse,
   InitResponse,
   LeaderboardResponse,
+  RunResponse,
   StartRequest,
   StartResponse,
   SubmitRequest,
   SubmitResponse,
+  SubscribeRequest,
+  SubscribeResponse,
   TwistRequest,
   TwistResponse,
 } from '../shared/api';
@@ -76,3 +79,6 @@ export const setFlair = (req: FlairRequest) => call<FlairResponse>('/api/flair',
 export const flairToast = (r: FlairResponse): string =>
   !r.optIn ? 'Streak flair is off' : r.applied ? 'Streak flair is on' : (r.message ?? 'Saved. Flair shows after your next ranked run today.');
 export const pickTwist = (req: TwistRequest) => call<TwistResponse>('/api/twist', req);
+/** v2.1: another player's stored run for this post's date (ghost race / replay). */
+export const fetchRun = (user: string) => call<RunResponse>('/api/run', undefined, { player: user });
+export const subscribe = (req: SubscribeRequest) => call<SubscribeResponse>('/api/subscribe', req);

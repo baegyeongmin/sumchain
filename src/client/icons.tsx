@@ -91,3 +91,16 @@ export const ChainIcon = icon(
 );
 
 export const BoltIcon = icon(<path d="M13 2.5 4.5 13.5H12l-1 8 8.5-11H12z" />);
+
+export const PauseIcon = icon(<path d="M8 5v14M16 5v14" />);
+
+export const CloseIcon = icon(<path d="M6 6l12 12M18 6 6 18" />);
+
+export const EyeIcon = icon(
+  <>
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </>,
+);
+
+export const JoinIcon = icon(<path d="M12 5v14M5 12h14" />);
